@@ -12,8 +12,10 @@ numbered so they can be referenced directly (e.g. §7.3).
 
 ### 1.1 File names & structure
 
-- File names are `lower-case-with-dashes` (kebab-case). A file exporting one main
-  symbol is named after it (`analytics-logger.ts` → `AnalyticsLogger`).
+- File names are lower case. The base TS/JS style guide uses `snake_case`, but
+  **Angular projects use `kebab-case`** (dashes) — follow the Angular convention
+  here. A file exporting one main symbol is named after it
+  (`analytics-logger.ts` → `AnalyticsLogger`). No dots in the basename.
 - A source file is, in order: (1) license/copyright if required, (2) `@fileoverview`
   JSDoc if useful, (3) imports, (4) the implementation. Separate each with one
   blank line.
@@ -124,8 +126,12 @@ const a = new Array(3);        // confusing: length vs element
 const b = Array(1, 2, 3);      // use a literal
 ```
 
-- Use `[]`, not the `Array` constructor.
+- Use `[]`, not the `Array` constructor (`new Array(2)` is `[undefined,
+  undefined]` but `new Array(2, 3)` is `[2, 3]` — confusing). For a sized array
+  use `Array.from<number>({length: 5}).fill(0)`.
 - Don't leave holes (`[1, , 3]`).
+- **Don't define non-numeric properties on an array** (other than `length`) —
+  use a `Map` or object instead.
 
 ### 3.3 Object literals
 
@@ -161,7 +167,13 @@ function draw({ x, y }: Point) { ... }
 const { a: { b: { c } } } = obj;
 ```
 
-Use destructuring for parameters and multiple returns; keep it shallow.
+Use destructuring for parameters and multiple returns; keep it shallow (a
+single level of unquoted shorthand — no deep nesting or computed keys in
+parameter destructuring). For an optional destructured parameter, default the
+**whole** pattern to `{}`/`[]` and put field defaults on the left-hand side
+(`function f({str = 'x'}: Opts = {})`), not on the right. Prefer **object**
+destructuring over array destructuring when unpacking into parameters/returns —
+it lets you name each element and give it its own type.
 
 ---
 
@@ -241,6 +253,18 @@ const names = users.map((u) => { return u.name; });
 
 Wrap an object-literal return in parens: `(u) => ({ id: u.id })`.
 
+**Use a concise body only when the return value is actually used.** When it
+isn't, use a block body (or the `void` operator) so the arrow doesn't silently
+leak a value into a `void`-typed slot:
+
+```ts
+// ❌ Avoid: concise body leaks a return value into a void callback
+myPromise.then((v) => console.log(v));
+
+// ✅ Good: block body (return type is void, no leak)
+myPromise.then((v) => { console.log(v); });
+```
+
 ### 5.6 Rebinding `this`
 
 **Why:** `this` in a torn-off callback isn't what you expect.
@@ -279,6 +303,16 @@ class C { onClick() { ... } }
 
 In templates, call the handler explicitly (`(click)="onClick($event)"`). In
 plain DOM, pass an arrow.
+
+### 5.10 Prefer rest/spread; keep functions small
+
+- Use a **rest parameter** (`...args`) instead of the `arguments` object; it must
+  be last, with no space after `...`, and never named `var_args`. Never shadow
+  the built-in name `arguments`.
+- Use **function spread** (`fn(...array)`) instead of `Function.prototype.apply`.
+- **Write small, focused functions.** There's no hard limit, but past ~40 lines,
+  or when a function has several nesting levels / blocks that each need a comment
+  / handles many exception types, consider breaking it up.
 
 ---
 
@@ -435,7 +469,11 @@ Use `class` (not ES5 prototype chains or factory-of-closures where a class fits)
 
 ### 8.2 Constructors
 
-- Parentheses are required even with no arguments (`new Foo()`).
+- Parentheses are required even with no arguments (`new Foo()`); omitting them
+  (`new Foo`) can cause subtle bugs (`new Foo().Bar()` ≠ `new Foo.Bar()`).
+- **Omit empty or purely-delegating constructors** — ES2015 provides a default.
+  But *keep* a constructor that declares parameter properties, visibility
+  modifiers, or parameter decorators, even if its body is empty.
 - Keep constructors light: one-time setup only. In Angular, prefer `inject()`
   over constructor-parameter injection, and see
   [coding-standards.md](coding-standards.md#lifecycle).
@@ -460,8 +498,14 @@ constructor(config: Config) { this.parsed = parse(config); this.timeout = this.p
 
 - Use method shorthand (`foo() {}`), not a field assigned a function
   (`foo = function () {}`), unless you need per-instance `this` binding (§5.8).
+  Don't separate method declarations with semicolons.
 - Don't write a getter that only returns a field — expose the field (`readonly`).
   Use getters/setters only when they add logic, and keep them side-effect-free.
+- **Prefer a module-local function over a `private static` method** where it
+  doesn't hurt readability.
+- **`toString()` may be overridden, but must always succeed and have no visible
+  side effects** — beware of calling other methods from it (risk of infinite
+  loops).
 
 ### 8.5 Class members, visibility & `readonly`
 
@@ -469,6 +513,8 @@ constructor(config: Config) { this.parsed = parse(config); this.timeout = this.p
   they must be public. A useful test: *does this need to be used outside the
   class/file?*
 - Keep a class **module-scoped** if it isn't needed outside its file.
+- **Don't use `#private` fields** (private identifiers) — use TypeScript's
+  `private` visibility modifier instead.
 - **`readonly`** is shallow — it blocks reassignment, not mutation of a
   non-primitive's contents. Use `readonly T[]` / `Readonly<T>` for shallow
   immutability, or `Object.freeze` at runtime.

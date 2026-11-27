@@ -45,6 +45,16 @@ spectrum:
    directories).
 2. **Inline comments** — explain what the code itself cannot: *why* it's there,
    not *what* it does.
+
+   ```ts
+   // ✅ Good: explains WHY
+   // Retry once: the upstream service drops the first request after a cold start.
+   await retry(fetchData, 1);
+
+   // ❌ Avoid: restates WHAT the code already says
+   // Retry fetchData one time.
+   await retry(fetchData, 1);
+   ```
 3. **Method & class comments** — the header/docstring API documentation that says
    what a method does and how to use it. This is the **contract of how your code
    must behave**, aimed at future callers.

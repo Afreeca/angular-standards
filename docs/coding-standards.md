@@ -37,6 +37,19 @@ TypeScript-language rules (naming, types, visibility, immutability, etc.) see
   only when the initialization strictly requires reading a component input. This
   applies to *one-time setup only* — derive state from inputs with `computed` or
   a resource-based API, never by copying inputs in `ngOnInit`.
+
+  ```ts
+  // ✅ Good: setup that doesn't need an input goes in the constructor
+  constructor(oneTimeInitializer: OneTimeInitializer) {
+    oneTimeInitializer.activate();
+  }
+
+  // ✅ Good: derive from an input reactively
+  protected readonly fullId = computed(() => `${this.idPrefix()}${this.id()}`);
+
+  // ❌ Avoid: copying an input in ngOnInit (goes stale when the input changes)
+  ngOnInit() { this.fullId = this.idPrefix() + this.id(); }
+  ```
 - **Never call lifecycle methods directly.** They may only be called by Angular
   (in production and in tests). The one exception is calling
   `super.ngOnInit()` from an overriding method in a subclass.
@@ -58,13 +71,34 @@ TypeScript-language rules (naming, types, visibility, immutability, etc.) see
 - **Group elements with `<ng-container>`** when applying a directive that needs
   no DOM element and the container would carry no styles — it reduces the number
   of DOM nodes the browser renders. Prefer it over an empty `div`/`span`.
+
+  ```html
+  <!-- ✅ Good: no extra DOM node -->
+  <ng-container trackAnalytics>
+    <button>One</button><button>Two</button>
+  </ng-container>
+
+  <!-- ❌ Avoid: the span adds a node for no reason -->
+  <span trackAnalytics>
+    <button>One</button><button>Two</button>
+  </span>
+  ```
 - **Keep allow-listed templates formatted.** If a template is allow-listed for
   Prettier, keep it formatted (or add a `<!-- prettier-ignore -->` comment);
   don't leave it half-formatted.
 - **Avoid calling functions from the template** — a template function runs every
   change-detection cycle. Bind to a signal or an observable property, or use a
   pipe.
-- **Avoid `innerHTML`.**
+
+  ```html
+  <!-- ❌ Avoid: getEta() runs on every change-detection cycle -->
+  ETA: {{ getEta() | async }}
+
+  <!-- ✅ Good: bind the property directly -->
+  ETA: {{ coffeeEta | async }}
+  ```
+
+- **Avoid `innerHTML`** (XSS risk) — render through the template instead.
 
 ## Content projection
 
@@ -135,6 +169,17 @@ rich formatting (icons, links, bold), or give the parent full template control.
 
 - **Always set `providedIn: 'root'`** on injectables unless you have a reason
   not to — this keeps a service's JS out of the bundle unless it is injected.
+
+  ```ts
+  // ✅ Good: tree-shakeable singleton
+  @Injectable({ providedIn: 'root' })
+  export class AnalyticsTracker {}
+
+  // ❌ Avoid: bare @Injectable() always ships, even if unused
+  @Injectable()
+  export class AnalyticsTracker {}
+  ```
+
 - When you deliberately *don't* want a global singleton (rare), provide the
   service via the `providers` property of a component, directive, or route.
 
@@ -164,6 +209,17 @@ block:
 3. `@include` statements
 4. CSS declarations (kept alphabetical, per above)
 
+```scss
+// ✅ Good
+.profile {
+  $size: 25px;          // 1. variables
+  @extend .block;       // 2. @extend
+  @include elevation(); // 3. @include
+  background: white;    // 4. CSS declarations
+  width: $size;
+}
+```
+
 ### Order within a lexical scope
 
 Order code in a file/scope as **variables → functions → mixins → CSS rule
@@ -183,8 +239,16 @@ function to another file.
 
 - Create a variable for any **reused** value that resolves statically at
   compile time.
-- Name variables for their **semantic meaning** (`$card-header-width`), not their
-  value (`$bold: 700`, `$fifty-percent: 50%`).
+- Name variables for their **semantic meaning**, not their value.
+
+  ```scss
+  // ✅ Good
+  $card-header-width: 320px;
+  // ❌ Avoid
+  $fifty-percent: 50%;
+  $white: white;   // don't wrap standard CSS values
+  ```
+
 - **Don't** create variables for standard CSS values like `black`, `white`, or
   `0` — use the value directly.
 - Treat **placeholder selectors** like CSS rule declarations for ordering.
@@ -230,3 +294,13 @@ cycle, especially with `OnPush`. Create new objects instead of mutating.
 - For arrays, prefer `map()`, `filter()`, or the spread operator over `push()` /
   `pop()`.
 - This keeps Angular aware of state changes so it updates the UI.
+
+```ts
+// ✅ Good: new reference — OnPush detects the change
+this.user = { ...this.user, name: 'New' };
+this.items = [...this.items, newItem];
+
+// ❌ Avoid: mutating in place — OnPush may never notice
+this.user.name = 'New';
+this.items.push(newItem);
+```

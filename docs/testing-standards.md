@@ -17,6 +17,14 @@ common Angular testing guidance.
   surface and interactions, not by poking the instance directly.
 - **Don't put logic in tests.** No loops, conditionals, or computed expected
   values — spell out the expectation literally so the test is obviously correct.
+
+  ```ts
+  // ✅ Good: the expected value is a literal
+  expect(fullName(user)).toBe('Ada Lovelace');
+
+  // ❌ Avoid: reuses the code's own logic — a bug in both still "passes"
+  expect(fullName(user)).toBe(user.first + ' ' + user.last);
+  ```
 - **Keep cause and effect clear.** Arrange, act, assert — in that order, close
   together, so a reader sees what triggers what.
 - **Keep tests focused.** One test verifies one fact and contains only the setup
@@ -40,6 +48,18 @@ common Angular testing guidance.
   declare many near-identical constants).
 - A factory supplies sensible defaults; each test overrides only the fields it
   actually exercises.
+
+  ```ts
+  // ✅ Good: factory with defaults; test shows only what it cares about
+  function createUser(overrides: Partial<User> = {}): User {
+    return { id: '1', name: 'Test', isAdmin: false, ...overrides };
+  }
+  const admin = createUser({ isAdmin: true });   // the one field under test
+
+  // ❌ Avoid: many near-identical constants; noise obscures what matters
+  const USER_A = { id: '1', name: 'Test', isAdmin: true };
+  const USER_B = { id: '2', name: 'Test', isAdmin: false };
+  ```
 - Always **parse structured data** (e.g. compare mapped results) rather than
   asserting brittle, index-by-index snapshots.
 
@@ -56,6 +76,16 @@ expect(options.map((o) => o.nativeElement.innerText)).toEqual(
 - **Avoid `toBeTruthy` / `toBeDefined`.** Assert the specific expected value, or
   use explicit `null` / `not null` checks when testing existence (truthiness
   also matches `0`, `''`, `false`).
+
+  ```ts
+  // ✅ Good: specific, and existence checks are explicit
+  expect(await harness.getMessage()).toBe('My Message');
+  expect(element).not.toBeNull();
+
+  // ❌ Avoid: passes for 0, '', false — hides bugs
+  expect(await harness.getMessage()).toBeTruthy();
+  expect(element).toBeDefined();
+  ```
 - **Prefer literals or constants in assertions** over recomputing the expected
   value from the same logic the code uses.
 - **Don't test static text** (titles, descriptions) unless logic drives how it

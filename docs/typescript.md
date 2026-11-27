@@ -1,133 +1,203 @@
 # TypeScript Practices
 
-General TypeScript conventions for writing clear, safe, maintainable code.
-These are widely-held industry best practices, aligned with the official
-[TypeScript Handbook](https://www.typescriptlang.org/docs/handbook/intro.html).
+General TypeScript conventions for clear, safe, maintainable code. Aligned with
+the [TypeScript Handbook](https://www.typescriptlang.org/docs/handbook/intro.html).
+
+Each rule below gives the **why**, and a ✅/❌ example where it helps.
+
+---
 
 ## Naming & declarations
 
-- Names must **carry meaning**. Avoid redundant suffixes (`tooltipData` → `data`
-  when the type already says it is tooltip data).
-- `UpperCamelCase` for types, classes, enums, interfaces.
-- `lowerCamelCase` for variables, functions, methods, properties.
-- `CONSTANT_CASE` for module-level and `static readonly` constants.
-- Don't abbreviate in ways that lose meaning.
+**Why:** names are the cheapest documentation — a good name removes the need for
+a comment.
 
-## Visibility & immutability
+```ts
+// ✅ Good: the name says what it is
+readonly cardHeaderWidth = 200;
 
-- Declare the **narrowest visibility** that works: `private` by default,
-  `protected` only when a subclass or template needs it, `public` only for the
-  intended API.
-- Mark properties **`readonly`** whenever they are assigned once and never
-  reassigned. Prefer immutable data.
-- Prefer deeply immutable structures (`ReadonlyArray<T>`, `readonly` fields)
-  for shared state.
-- Don't create member fields that are only used in the constructor — scope them
-  to the constructor body instead.
+// ❌ Avoid: redundant suffix adds nothing over the type
+readonly tooltipData: TooltipData = ...;   // just `tooltip`
+```
+
+- `UpperCamelCase` for types/classes/enums/interfaces.
+- `lowerCamelCase` for variables/functions/methods/properties.
+- `CONSTANT_CASE` for module-level and truly-immutable `static readonly` values.
+
+## Variables & statements
+
+**Why:** `const`/`let` are block-scoped and predictable; `var` is
+function-scoped and causes subtle bugs.
+
+```ts
+// ✅ Good
+const total = sum(items);   // never reassigned
+let page = 1;               // reassigned later
+
+// ❌ Avoid
+var total = sum(items);     // var scoping is surprising
+let a = 1, b = 2;           // one variable per declaration
+```
+
+- Control-flow statements use **braced blocks**; a one-line `if` may omit them.
+
+```ts
+// ✅ Good
+if (user) {
+  greet(user);
+}
+if (x) x.doFoo();           // one-liner may skip braces
+
+// ❌ Avoid
+if (x)
+  doSomethingLong(x);       // body on its own line needs braces
+```
+
+- **`switch` must have a `default`** (even empty), placed last; cases must not
+  fall through.
+
+## Equality & coercion
+
+**Why:** strict equality avoids surprising type juggling; explicit checks make
+intent obvious.
+
+```ts
+// ✅ Good
+if (foo) { ... }            // foo: Thing | null — implicit truthiness is fine
+if (count === 0) { ... }
+
+// ❌ Avoid
+if (!!foo) { ... }          // redundant boolean coercion
+if (level) { ... }          // enum must be compared explicitly:
+if (level !== SupportLevel.NONE) { ... }   // ✅
+```
+
+Always use `===` / `!==`.
 
 ## Classes
 
-- **Use the `class` keyword** to create classes — not ES5-style prototype chains.
+**Why:** narrow visibility and immutability make a class easier to reason about
+and safer to change.
+
+```ts
+// ✅ Good
+@final
+class GameShow {
+  // readonly: can't be reassigned
+  private readonly name: string;
+  // readonly on the ref only — array contents can still change:
+  private readonly questions: string[] = [];
+  // readonly modifier on the type blocks mutation too:
+  private readonly pastWinners: readonly string[] = [];
+
+  constructor(name: string) {
+    this.name = name;
+  }
+}
+
+// ❌ Avoid
+class GameShow {
+  name: string;              // public by default — leaks internals
+}
+```
+
+- **Use the `class` keyword** (not ES5 prototype chains).
 - **Prefer limited visibility.** Keep a class module-scoped if it isn't needed
-  outside its file. A useful test: *does this class need to be constructed
-  outside this file?* For members, use `private`/`protected` to restrict
-  visibility as much as possible — members are public by default, so don't leave
-  them public unless they need to be.
-- **Use `@final` when possible.** "Design for inheritance or prohibit it." If a
-  class wasn't explicitly designed to be subclassed, mark it `@final` so that
-  subclassing requires a deliberate conversation.
-- **Mark properties `readonly`** whenever possible to prevent reassignment. Note
-  `readonly` is shallow — it stops the property being reassigned but does not
-  freeze a non-primitive's contents (`readonly items: readonly string[]` is
-  needed to block array mutation). `Readonly<T>` gives shallow compile-time
-  immutability; `Object.freeze` gives shallow runtime immutability. For truly
-  immutable `static` constants, use `CONSTANT_CASE`.
-- **Don't reference parameter properties from inline field initializers** — it's
-  unsafe. In Angular, prefer the `inject()` function over injecting parameter
-  properties.
+  outside its file. Members are public by default — mark them `private` /
+  `protected` unless they must be public. A useful test: *does this class need to
+  be constructed outside this file?*
+- **Use `@final`** when a class wasn't designed to be subclassed ("design for
+  inheritance or prohibit it").
+- **`readonly`** is shallow — it blocks reassignment, not mutation of a
+  non-primitive's contents. Use `readonly T[]` / `Readonly<T>` for shallow
+  immutability, or `Object.freeze` at runtime.
+- **Don't reference parameter properties from inline field initializers** (it's
+  unsafe). In Angular, prefer `inject()` over injected parameter properties.
 
-## Data objects
+## Data objects — interface vs class
 
-For a plain bag of data, choose deliberately:
+**When to use which** for a plain bag of data:
 
-- **Interface** — disappears entirely from the output JS (smallest). Preferred
-  for most data shapes. (One caveat: structural typing can limit some
-  whole-program optimizations and grow output size in heavily-optimized builds.)
-- **Class with public members** — a middle ground; lets you use `instanceof`,
-  provide default values/initializers in the constructor, and add methods. Still
-  heavier than an interface. Don't over-engineer encapsulation you don't need
-  (YAGNI) — moving from a simple class to a richer one later is trivial.
-- **Value type** — interned instances with value-equality semantics (two equal
-  values compare `===`), usable as `Map`/`Set` keys, and immutable. Immutability
-  often leads to cleaner code.
+| Choose | When | Why |
+|---|---|---|
+| **`interface`** | most data shapes | disappears from output JS — smallest |
+| **class w/ public members** | you need `instanceof`, default values, or methods | a middle ground, heavier than an interface |
+| **value type** | you need value-equality or `Map`/`Set` keys | interned, immutable, `Foo.of(1) === Foo.of(1)` |
 
-## Types
+```ts
+// ✅ Good: interface for plain data
+interface Point { x: number; y: number; }
 
-- **Always annotate return types** on exported functions and methods.
-- Prefer **interfaces and plain object literals** over classes for simple data
-  ("POD"/"struct") objects — classes with getters/setters add boilerplate and
-  code size for no benefit.
-- Prefer interfaces over type-literal aliases for object shapes that are
-  extended or implemented.
-- Don't use the `Object` wrapper types (`String`, `Number`, `Boolean`) — use the
-  primitives (`string`, `number`, `boolean`).
-- Use **explicit conversions** for primitives (`String(x)`, `Number(x)`), not
-  implicit coercion.
+// ✅ Also fine: class when you want instanceof / defaults / methods
+class Point { x = 0; y = 0; distanceTo(o: Point) { ... } }
+```
 
-### Type & non-null assertions
+Don't over-engineer encapsulation you don't need (YAGNI) — moving from a simple
+class to a richer one later is trivial.
 
-- **Avoid type assertions (`x as T`) and non-null assertions (`y!`).** They only
-  silence the compiler and insert no runtime check, so they can crash at
-  runtime. Trailing non-null casts are banned.
-- When you must assert, prefer a checked helper (a runtime "exists" assertion)
-  over a bare `!`.
+## Types & assertions
 
-### Error handling
+**Why:** assertions silence the compiler without any runtime check, so they can
+crash at runtime.
 
-- In `catch`, type the error as **`unknown`** and narrow it, rather than
-  assuming a shape.
-- Instead of repeatedly casting an error, write a **user-defined type guard**
-  (`function isFooError(e: unknown): e is FooError`).
+```ts
+// ✅ Good: narrow with a type guard
+function isUser(x: unknown): x is User {
+  return x != null && typeof (x as User).id === 'string';
+}
+if (isUser(value)) { use(value.id); }
+
+// ❌ Avoid
+const user = value as User;   // no runtime check — may crash
+const id = maybe!.id;         // non-null assertion is banned
+```
+
+- Always **annotate return types** on exported functions/methods.
+- Don't use `Object` wrapper types (`String`, `Number`) — use `string`, `number`.
+- Use **explicit conversions** (`String(x)`, `Number(x)`), not implicit coercion.
+- In `catch`, type the error as **`unknown`** and narrow it.
 
 ## Enums
 
-- Prefer string-valued or plain `const` unions where they are clearer.
-- Use TypeScript `enum` types deliberately; understand ordinal vs. non-ordinal
-  (Closure-style) enums and how they are reflected.
-- Prefer exhaustiveness checks over open-ended `switch` on an enum (see below).
+**Why:** make illegal states unrepresentable and force new cases to be handled.
 
-## Strict null checks
+```ts
+enum SupportLevel { NONE, BASIC, ADVANCED }
 
-- Enable `strictNullChecks`. Treat `null` and `undefined` as distinct and
-  explicit.
-- **Narrow** before dereferencing; let the compiler prove non-nullability rather
-  than asserting it.
-- **Optional chaining (`?.`)** reads a property/calls a method only when the base
-  is non-nullish — prefer it over manual `&&` guards.
-- **Nullish coalescing (`??`)** falls back only on `null`/`undefined`, unlike
-  `||` which also falls back on `0`, `''`, and `false`. Prefer `??` when you mean
-  "missing", not "falsy".
-- Understand **nullable vs. optional**: `?` on a property (may be absent) is
-  distinct from a `T | null` type (present but null).
+// compare explicitly, never coerce to boolean
+if (level === SupportLevel.NONE) { ... }
+```
+
+## Strict null checks, `?.` and `??`
+
+**Why:** `?.` and `??` express "missing" precisely; `||` also triggers on `0`,
+`''`, and `false`.
+
+```ts
+// ✅ Good
+const name = user?.profile?.name ?? 'Anonymous';
+
+// ❌ Avoid
+const name = user && user.profile && user.profile.name || 'Anonymous';
+//                                                       ^ '' / 0 fall through wrongly
+```
+
+Narrow before dereferencing; don't assert non-null. Note `a?: T` (may be absent)
+differs from `a: T | null` (present but null).
 
 ## Exhaustiveness checks
 
-Make `switch` statements over unions/enums exhaustive so that adding a new case
-is a compile error until it is handled:
+**Why:** adding a new case becomes a **compile error** until it's handled —
+the compiler watches your back.
 
 ```ts
 function area(shape: Shape): number {
   switch (shape.kind) {
-    case 'circle':
-      return Math.PI * shape.r ** 2;
-    case 'square':
-      return shape.side ** 2;
-    default:
-      // Compile error if a new Shape kind is added and not handled here.
-      return assertNever(shape);
+    case 'circle': return Math.PI * shape.r ** 2;
+    case 'square': return shape.side ** 2;
+    default:       return assertNever(shape);   // ❌ compile error if a kind is unhandled
   }
 }
-
 function assertNever(value: never): never {
   throw new Error(`Unexpected: ${value}`);
 }
@@ -135,104 +205,90 @@ function assertNever(value: never): never {
 
 ## Promises & async
 
-- **Don't mix `await` and `.then()`** chaining in the same flow — prefer `await`
-  with `try`/`catch`/`finally`, which reads better:
+**Why:** one consistent style reads better and avoids dropped errors.
 
-  ```ts
-  async function asyncFunc(): Promise<void> {
-    await anotherAsyncFunc();
-    try {
-      const resp = await getValueAsyncFunc();
-      handleResponse(resp);
-    } catch (error) {
-      handleError(error);
-    } finally {
-      alwaysDoThis();
-    }
+```ts
+// ✅ Good: await + try/catch/finally
+async function load(): Promise<void> {
+  await init();
+  try {
+    const resp = await fetchValue();
+    handle(resp);
+  } catch (error) {
+    handleError(error);
+  } finally {
+    cleanup();
   }
-  ```
+}
 
-  Plain `.then()` chaining is still acceptable where there's no `await` to mix
-  with (e.g. a function that just returns a chained promise, or inside a
-  `Promise.all([...])` where an inline `async` IIFE would be noisier).
-- **Don't over-use async functions.** An `async` function always returns a
-  promise and schedules a microtask; don't wrap synchronous logic in one
-  needlessly.
-- Be aware of **`await` operator precedence** — in expressions it can bind in
-  non-obvious ways; parenthesize when in doubt.
-- Support **cancellation** with `AbortSignal` where an operation can be
-  abandoned, rather than ad-hoc cancel flags.
+// ❌ Avoid: mixing await with .then()/.catch()/.finally()
+async function load(): Promise<void> {
+  await init();
+  await fetchValue().then(handle).catch(handleError).finally(cleanup);
+}
+```
 
-## `this`
-
-- Be careful with `this` in callbacks — prefer arrow functions, or bind
-  explicitly, so `this` refers to what you expect.
-- Don't reference static members through `this` (`this.staticField`); static
-  fields are inherited and this is surprising. Reference them through the class.
+- Plain `.then()` is still fine where there's no `await` to mix with (e.g. a
+  function that just returns a chained promise, or inside `Promise.all([...])`).
+- **Don't over-use `async`** — it always returns a promise and schedules a
+  microtask; don't wrap synchronous logic in one.
+- Support cancellation with **`AbortSignal`**, not ad-hoc flags.
 
 ## Iteration
 
-- Prefer **`for...of`** over `Array.prototype.forEach` for readability and to
-  allow `await`/`break`/`continue`.
-- For transformations, prefer `map` / `filter` / `reduce` that return new arrays
-  over mutating in place.
+**Why:** `for...of` reads clearly and allows `await`/`break`/`continue`;
+`map`/`filter` avoid mutation.
 
-## Variables & statements
+```ts
+// ✅ Good
+for (const item of items) { process(item); }
+const names = users.map((u) => u.name);
 
-- **Use `const` and `let`, never `var`.** Default to `const`; use `let` only when
-  the variable is reassigned. `const`/`let` are block-scoped; `var` is
-  function-scoped and causes subtle bugs.
-- **One variable per declaration** — not `let a = 1, b = 2;`.
-- Never use a variable before its declaration.
-- **Control-flow statements use braced blocks** (`if`/`else`/`for`/`while`/…),
-  even for a single statement; the first statement starts on its own line. A
-  one-line `if` may omit the block (`if (x) x.doFoo();`).
-- Avoid assignment inside control statements (it reads like a mistaken `==`).
-- **`switch` must have a `default`** group (even if empty), placed last, and
-  non-empty cases **must not fall through**.
+// ❌ Avoid
+items.forEach((item) => process(item));   // can't await/break
+```
 
-## Equality & coercion
+## `this`
 
-- Use **`===` / `!==`** (strict equality).
-- Don't add explicit boolean coercions (`!!foo`) in conditions that already
-  coerce — write `if (foo)`, not `if (!!foo)`.
-- **Enum values must not be implicitly coerced to booleans** — compare them
-  explicitly with a comparison operator.
+**Why:** `this` in a torn-off callback isn't what you expect.
+
+```ts
+// ✅ Good: arrow preserves `this`
+button.addEventListener('click', () => this.handleClick());
+
+// ❌ Avoid: `this` is lost
+button.addEventListener('click', this.handleClick);
+```
+
+Don't reference static members via `this` — use the class name.
 
 ## Comments & JSDoc
 
-- **Document all top-level exports of a module** with `/** JSDoc */` comments, to
-  communicate information to users of your code. Also document any property or
-  method (exported/public **or not**) whose purpose isn't immediately obvious
-  from its name, as judged by your reviewer.
-  - *Exception:* symbols exported only to be consumed by tooling (e.g.
-    `@NgModule` classes) don't require comments.
-- **All classes, interfaces, and records must be documented** with a description
-  and any relevant tags (template parameters, implemented interfaces,
-  visibility) — this applies to *all* classes, not just exported ones. Textual
-  descriptions may be omitted on a constructor.
-  - With the `class` keyword, don't use `@constructor`/`@extends`; `@extends` is
-    only for an `@interface`/`@record` subclass that avoids the `extends`
-    keyword.
-- **Write for humans first.** Explain *why*, not *what* the code plainly says.
-- Method descriptions begin with a **verb phrase in the third person** —
-  "Returns the …", as if preceded by an implied "This method…".
-- **Make comments that add information.** Don't restate a parameter's name and
-  type; `@param`/`@return` lines are only needed when they add something, and may
-  be omitted when obvious from the name and type signature.
-- Document **parameter properties** with JSDoc `@param`.
-- Line-wrapped block tags are indented four spaces; don't line up (or indent) a
-  wrapped `@desc`/`@fileoverview` description.
-- Use **"parameter-name" comments** (`doFoo(/* retries= */ 3)`) when the call
-  site doesn't make an argument's meaning clear — or better, refactor the method
-  to take a destructured options object.
+**Why:** docs are the contract of how your code must behave; write for humans
+first.
+
+```ts
+// ✅ Good: documents an export; says what the method does (verb, 3rd person)
+/** Posts the request to start brewing. */
+export function brew(amountLitres: number): Promise<void> { ... }
+
+// ❌ Avoid: restates the name/type, adds nothing
+/** @param fooService The Foo service. */
+```
+
+- **Document all top-level exports**, and any member (public or not) whose
+  purpose isn't obvious from its name. *Exception:* tooling-only exports like
+  `@NgModule` classes.
+- **All classes/interfaces/records must be documented** — not just exported ones.
+- `@param`/`@return` only when they add information beyond the name and type.
+- Method descriptions begin with a **verb phrase in the third person**
+  ("Returns the…").
 
 ## Imports & file structure
 
-- Order imports consistently (and alphabetically within groups).
-- **Rename imports** to fix name collisions (namespace import or
-  `import { X as Y }`), or for clarity when a bare name is unclear or long (e.g.
-  RxJS's `from` → `observableFrom`).
-- Keep a module's **public surface small**; export only what is used elsewhere.
+- Order imports consistently (alphabetical within groups).
+- **Rename imports** to resolve collisions, or for clarity when a bare name is
+  unclear/long (`import { from as observableFrom } from 'rxjs';`).
+- Keep a module's **public surface small** — export only what's used elsewhere.
 - Follow a predictable in-file order (see
   [coding-standards.md](coding-standards.md#file-structure)).

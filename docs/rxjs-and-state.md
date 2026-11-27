@@ -15,6 +15,7 @@ manually.
   the template.
 
 ```ts
+// ✅ Good: toSignal handles subscribe + unsubscribe for you
 @Component({
   template: `Coffee arriving in {{ coffeeEtaSeconds() }} seconds`,
 })
@@ -22,6 +23,16 @@ export class CoffeeMachine {
   private readonly coffeeService = inject(CoffeeService);
   private readonly coffeeEtaMinutes = toSignal(this.coffeeService.getEta());
   protected readonly coffeeEtaSeconds = computed(() => this.coffeeEtaMinutes() * 60);
+}
+
+// ❌ Avoid: manual subscribe to render data — easy to leak, more boilerplate
+export class CoffeeMachine implements OnInit, OnDestroy {
+  coffeeEtaSeconds = 0;
+  private sub?: Subscription;
+  ngOnInit() {
+    this.sub = this.coffeeService.getEta().subscribe((m) => (this.coffeeEtaSeconds = m * 60));
+  }
+  ngOnDestroy() { this.sub?.unsubscribe(); }   // forget this → memory leak
 }
 ```
 

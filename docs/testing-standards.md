@@ -110,20 +110,50 @@ spyOn(apiService, 'checkUserHasAccess').and.resolveTo(false);
 
 ## Harnesses
 
+A harness is an interface for interacting with a component **without caring about
+its implementation details**. Most Angular and component-library components ship
+one.
+
+- **Use harnesses to interact with child components** as much as possible.
 - **Expose the child component's harness** and let the consumer call its
   methods, unless there is extra processing worth encapsulating.
+- Use the **convenience accessors** — `getHarness`, `getHarnessOrNull`,
+  `getAllHarnesses`, `getHarnessAtIndex`, `hasHarness`, `countHarnesses` — rather
+  than low-level loader APIs.
+- **Filter harnesses by user-facing properties** (icon, label, text content,
+  aria). Only if that's impossible, fall back to a `data-test-id` attribute (and
+  prefer that over a CSS class used only for targeting).
 - **Harness selector methods should be prefixed with `get`.**
 - A harness should **throw when an element is not found**, not return nothing.
 - A harness should expose **only functions related to the harness itself.**
-- If a class name exists only to target a harness, use a `data-test-name`
-  attribute instead.
+
+### Custom harnesses
+
+- **You don't always need one.** Most components aren't reused enough to benefit;
+  a harness can always be added later.
+- They're worth it for **highly reusable** components — especially forms and
+  form fields.
+- Derive from `ComponentHarness` (or `ContentContainerComponentHarness` for
+  components that expose `<ng-content>`) and specify a `hostSelector`. Keep the
+  custom harness in a separate file beside the component's tests, or in a
+  `testing/` subdirectory.
+- The static `with(...)` filtering predicate is mostly boilerplate — copy it and
+  adjust.
+- For a form harness, consider an optional `getAllFields()` that returns a
+  destructurable object of per-field harnesses, so tests can pull out just the
+  fields they need.
 
 ## Test components & bootstrapping
 
 - A `bootstrap()`-style helper creates the component under test and inserts it
   into the DOM — ideal for simple cases.
-- A **Test Component** is a host component defined in the test file. Use it for
-  complex setup, or to test how the component interacts with a parent.
+- A **Test Component** is a host component defined in the test file. Use it when
+  direct bootstrapping isn't possible — e.g. the component relies on directives
+  provided by other modules (such as `[formControl]` from `ReactiveFormsModule`)
+  — or to test how the component interacts with a parent. Keep Test Component
+  implementations **as small as possible**, avoid any business logic that could
+  interfere with the component under test, and put the Test Component in the
+  **same file** as the tests that use it.
 - Avoid shared template-bootstrapping helpers; they become messy when different
   tests need different inputs and obscure what each test exercises.
 
@@ -193,6 +223,17 @@ Enable `destroyAfterEach: true` so each test is isolated:
 
 Especially important for components with lifecycle hooks (`ngOnInit`,
 `ngOnChanges`, `ngOnDestroy`) or stateful services.
+
+## Test sizes
+
+- **Small (unit) tests** are the default: fast, focused, and run in isolation.
+- **Medium tests** exercise a component together with its children as a whole.
+  They give broader coverage but are slower, risk over-testing, and need more
+  review — use them **sparingly**.
+- **Screenshot / visual tests** catch rendering regressions; wrap the
+  diff assertion in an `expect` so a failure actually fails the test.
+- **Accessibility (a11y) tests** verify roles, labels, and keyboard behaviour —
+  worth adding for user-facing components.
 
 ## Properties of a good unit test
 

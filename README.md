@@ -25,6 +25,8 @@ review checklist.
   test doubles, harnesses, test components, and `destroyAfterEach`.
 - **[Error Message Guidelines](docs/error-messages.md)** — specific, actionable,
   consistent error messages.
+- **[Documentation Best Practices](docs/documentation.md)** — minimum viable
+  docs, keeping them fresh, and comments that explain *why*.
 - **[Code Review Checklist](docs/code-review-checklist.md)** — what to check
   before opening or submitting a pull request.
 

@@ -25,6 +25,42 @@ These are widely-held industry best practices, aligned with the official
 - Don't create member fields that are only used in the constructor — scope them
   to the constructor body instead.
 
+## Classes
+
+- **Use the `class` keyword** to create classes — not ES5-style prototype chains.
+- **Prefer limited visibility.** Keep a class module-scoped if it isn't needed
+  outside its file. A useful test: *does this class need to be constructed
+  outside this file?* For members, use `private`/`protected` to restrict
+  visibility as much as possible — members are public by default, so don't leave
+  them public unless they need to be.
+- **Use `@final` when possible.** "Design for inheritance or prohibit it." If a
+  class wasn't explicitly designed to be subclassed, mark it `@final` so that
+  subclassing requires a deliberate conversation.
+- **Mark properties `readonly`** whenever possible to prevent reassignment. Note
+  `readonly` is shallow — it stops the property being reassigned but does not
+  freeze a non-primitive's contents (`readonly items: readonly string[]` is
+  needed to block array mutation). `Readonly<T>` gives shallow compile-time
+  immutability; `Object.freeze` gives shallow runtime immutability. For truly
+  immutable `static` constants, use `CONSTANT_CASE`.
+- **Don't reference parameter properties from inline field initializers** — it's
+  unsafe. In Angular, prefer the `inject()` function over injecting parameter
+  properties.
+
+## Data objects
+
+For a plain bag of data, choose deliberately:
+
+- **Interface** — disappears entirely from the output JS (smallest). Preferred
+  for most data shapes. (One caveat: structural typing can limit some
+  whole-program optimizations and grow output size in heavily-optimized builds.)
+- **Class with public members** — a middle ground; lets you use `instanceof`,
+  provide default values/initializers in the constructor, and add methods. Still
+  heavier than an interface. Don't over-engineer encapsulation you don't need
+  (YAGNI) — moving from a simple class to a richer one later is trivial.
+- **Value type** — interned instances with value-equality semantics (two equal
+  values compare `===`), usable as `Map`/`Set` keys, and immutable. Immutability
+  often leads to cleaner code.
+
 ## Types
 
 - **Always annotate return types** on exported functions and methods.
@@ -99,11 +135,31 @@ function assertNever(value: never): never {
 
 ## Promises & async
 
-- **Don't mix `await` and `.then()`** chaining in the same flow — pick one style
-  (prefer `async`/`await`).
+- **Don't mix `await` and `.then()`** chaining in the same flow — prefer `await`
+  with `try`/`catch`/`finally`, which reads better:
+
+  ```ts
+  async function asyncFunc(): Promise<void> {
+    await anotherAsyncFunc();
+    try {
+      const resp = await getValueAsyncFunc();
+      handleResponse(resp);
+    } catch (error) {
+      handleError(error);
+    } finally {
+      alwaysDoThis();
+    }
+  }
+  ```
+
+  Plain `.then()` chaining is still acceptable where there's no `await` to mix
+  with (e.g. a function that just returns a chained promise, or inside a
+  `Promise.all([...])` where an inline `async` IIFE would be noisier).
 - **Don't over-use async functions.** An `async` function always returns a
   promise and schedules a microtask; don't wrap synchronous logic in one
   needlessly.
+- Be aware of **`await` operator precedence** — in expressions it can bind in
+  non-obvious ways; parenthesize when in doubt.
 - Support **cancellation** with `AbortSignal` where an operation can be
   abandoned, rather than ad-hoc cancel flags.
 

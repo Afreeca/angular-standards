@@ -1,115 +1,135 @@
 # Testing Standards
 
-Conventions for unit testing Angular components.
+Conventions for unit testing Angular components and TypeScript code. The
+principles here are general industry best practice, aligned with the publicly
+published [Testing on the Toilet](https://testing.googleblog.com/) series and
+common Angular testing guidance.
 
-## Key principles
+## Core principles
 
-- **Prefer real or fake implementations over mocks.** A common argument for
-  this is that real and fake implementations are themselves tested, whereas
-  mocks encode assumptions that can drift from reality.
+- **Test behavior, not implementation.** Assert on observable outputs and
+  effects, not on private internals. Implementation can change freely as long as
+  behavior holds.
+- **Test through public APIs.** Exercise the code the way a real caller
+  (or user) would, rather than reaching into internals or adding test-only
+  back doors.
+- **Follow the user for UI logic.** Drive components through their rendered
+  surface and interactions, not by poking the instance directly.
+- **Don't put logic in tests.** No loops, conditionals, or computed expected
+  values — spell out the expectation literally so the test is obviously correct.
+- **Keep cause and effect clear.** Arrange, act, assert — in that order, close
+  together, so a reader sees what triggers what.
+- **Keep tests focused.** One test verifies one fact and contains only the setup
+  relevant to that fact. Prefer **narrow assertions** on the specific thing under
+  test.
+- **Include only relevant details.** Data that isn't part of what you're
+  verifying is noise — leave it out or hide it behind a factory default.
+- **Make test failures actionable.** A failure message should make the cause
+  obvious without debugging.
+
+## Test structure
+
 - Structure every test as **Arrange, Act, Assert**.
-- A test should **verify a single fact** and contain only information relevant
-  to that fact.
-- Keep tests with the **minimum setup and data possible**.
-- **Control the test data** a test depends on; do not rely on default values.
-- **Focus on testing user behaviour**, not implementation details.
+- Keep the **minimum setup and data** necessary.
+- **Control the data** the test depends on; don't rely on framework or factory
+  defaults for values the assertion cares about.
 
 ## Test data
 
-- In most cases, create test data with **factory methods**.
-- When you would otherwise declare many similar constants of the same type with
-  only slight variations, use a **factory method** instead.
-- Add only the data that is actually being tested.
-
-## Assertions
-
-- **Avoid `toBeTruthy` and `toBeDefined`.** Prefer asserting the specific
-  expected value.
-- To check whether an element exists, prefer explicit **`null` / `not null`**
-  checks over truthy/falsy, since falsy covers `false`, `null`, and `undefined`.
-- **Don't test static text** (descriptions, titles) unless there is logic
-  behind how it is rendered. Test it only when it is relevant to the feature
-  breaking.
-- **Don't test CSS behaviour** in unit tests.
+- Create test data with **factory methods** (especially when you'd otherwise
+  declare many near-identical constants).
+- A factory supplies sensible defaults; each test overrides only the fields it
+  actually exercises.
+- Always **parse structured data** (e.g. compare mapped results) rather than
+  asserting brittle, index-by-index snapshots.
 
 ```ts
 // Prefer comparing the full mapped result ...
-expect(options.map((option) => option.nativeElement.innerText)).toEqual(
-  RADIO_OPTIONS.map((option) => `${option}`),
+expect(options.map((o) => o.nativeElement.innerText)).toEqual(
+  RADIO_OPTIONS.map((o) => `${o}`),
 );
-
-// ... over index-by-index assertions on length and each element.
+// ... over asserting length plus each element separately.
 ```
 
-## Mocks vs. spies
+## Assertions
 
-**Mock** — an object that simulates the behaviour of a real object by replacing
-the actual implementation of its methods with predefined behaviour. Used to
-simulate external dependencies without invoking the real code.
+- **Avoid `toBeTruthy` / `toBeDefined`.** Assert the specific expected value, or
+  use explicit `null` / `not null` checks when testing existence (truthiness
+  also matches `0`, `''`, `false`).
+- **Prefer literals or constants in assertions** over recomputing the expected
+  value from the same logic the code uses.
+- **Don't test static text** (titles, descriptions) unless logic drives how it
+  is rendered.
+- **Don't test CSS behavior** in unit tests.
+- **Change-detector tests are harmful** — don't write tests whose only purpose
+  is to assert that a value was passed through unchanged; they pin implementation
+  without verifying behavior.
 
-Call something a **mock** when:
+## Choosing test doubles
 
-- You are not interested in the actual implementation of a method, only that it
-  is called correctly (e.g. with the right arguments).
-- You want to define specific behaviour or return values for method calls.
-- You don't need the real logic or side effects — it is purely a stand-in.
+Prefer, in order:
 
-**Spy** — a test double that *wraps* an existing object or function, letting you
-observe and control specific methods. Spies retain the real implementation by
-default but let you track calls and arguments.
+1. **Real implementation** — most accurate; use it when it is fast,
+   deterministic, and has simple dependencies.
+2. **Fake** — a lightweight working implementation (e.g. an in-memory version)
+   with fidelity to the real one. Ideal when the real thing can't be used in a
+   test.
+3. **Stub** — hard-coded return values to steer a specific path. Useful but
+   overuse makes tests brittle and couples them to implementation.
+4. **Interaction verification (mock expectations)** — verify *how* a dependency
+   was called. Use sparingly; it is the most implementation-coupled.
 
-Call something a **spy** when:
+Guidance:
 
-- You want to observe a method's calls — how many times, with what arguments.
-- You still want to run the real implementation but verify things about it.
-- You need to override behaviour temporarily while preserving the original
-  logic.
+- **Aim for realism rather than isolation.** Prefer real/fake over mocks —
+  partly because real and fake implementations are themselves tested.
+- Keep the number of mocks/fakes **as small as possible**. Prefer using the real
+  implementation and faking individual calls as needed, with a spy overriding
+  just the behavior that matters.
+- **Don't mock types you don't own** — wrap them and mock your own wrapper.
+- **Only verify relevant arguments**, and **only verify state-changing calls**
+  (calls with side effects). Verifying a non-state-changing call (a getter)
+  asserts nothing meaningful and makes tests brittle.
+- **Don't instantiate fake API clients directly** — obtain them through the
+  provided accessor.
 
-> In short: use a **mock** when you need a fake object or method with specific
-> behaviour; use a **spy** when you want to keep the original behaviour but also
-> track or manipulate it.
+### Mocks vs. spies
 
-Prefer **as few mocks / fakes as possible**. Ideally use the real
-implementation and fake individual calls as needed, with a spy overriding
-behaviour:
+- A **mock** replaces a method's implementation with predefined behavior — use
+  when you only care that it was called correctly, or need specific return
+  values, and don't need the real logic.
+- A **spy** wraps an existing method, keeping the real implementation by default
+  while letting you observe calls or override behavior selectively.
 
 ```ts
 spyOn(service, 'isAdmin').and.returnValue(false);
 spyOn(apiService, 'checkUserHasAccess').and.resolveTo(false);
 ```
 
-- **Always create mocks with a function**, or create them through a factory.
-- **Don't instantiate fake API clients directly** — obtain them through the
-  provided accessor.
+- **Create mocks with a function / factory**, not by hand each time.
 
 ## Harnesses
 
 - **Expose the child component's harness** and let the consumer call its
   methods, unless there is extra processing worth encapsulating.
 - **Harness selector methods should be prefixed with `get`.**
-- A harness should **throw an error when an element is not found**, rather than
-  returning nothing.
-- A harness should **only expose functions related to the harness itself.**
+- A harness should **throw when an element is not found**, not return nothing.
+- A harness should expose **only functions related to the harness itself.**
+- If a class name exists only to target a harness, use a `data-test-name`
+  attribute instead.
 
 ## Test components & bootstrapping
 
-- A `bootstrap()`-style helper creates an instance of the component under test
-  and inserts it into the test's DOM. It is ideal for simple cases.
-- A **Test Component** is a separate component defined in the test file that
-  hosts the component under test. Use it to set up complex scenarios or to test
-  how the component interacts with its parent.
-- Template-bootstrapping helpers should **no longer be used**; a shared
-  `bootstrapDialog`-style helper can quickly become messy when different tests
-  need different inputs, and it makes it less clear what is being tested in each
-  case.
+- A `bootstrap()`-style helper creates the component under test and inserts it
+  into the DOM — ideal for simple cases.
+- A **Test Component** is a host component defined in the test file. Use it for
+  complex setup, or to test how the component interacts with a parent.
+- Avoid shared template-bootstrapping helpers; they become messy when different
+  tests need different inputs and obscure what each test exercises.
 
 ### When an inline `bootstrap` is enough
 
-If you only need to set a few initial inputs and don't need to change them
-during the test:
-
 ```ts
-// Fine if you only need to set initial data:
 it('should show a specific message', async () => {
   bootstrap(ConfirmationDialog, {
     data: { title: 'My Title', confirmationMessage: 'My Message', action: 'Ok' },
@@ -121,85 +141,66 @@ it('should show a specific message', async () => {
 
 ### When you need a Test Component
 
-An inline `bootstrap` is no longer enough when you need to:
-
-- Test a component that receives a **template** as input.
-- **Change inputs** during the test.
-- **Test outputs.**
-
-Accessing a component instance's output directly (e.g.
-`cmp.someOutput.subscribe(...)`) bypasses Angular's change detection and event
-handling, so it does not reflect how the component behaves in a real
-application.
+Use one when you must test a component that takes a **template** as input,
+**change inputs during** the test, or **test outputs**. Reading an output off
+the instance directly bypasses change detection and doesn't reflect real usage:
 
 ```ts
-// BAD: interacts with the instance, not as a user would
-it('should emit true when confirm button is clicked', () => {
-  const cmp = bootstrap(ConfirmationDialog, { data: {} });
-  cmp.confirm.subscribe((output) => {
-    expect(output).toBe(true); // may not be executed
-  });
-  cmp.confirm(); // not how a user would interact with the component
-});
+// BAD: pokes the instance, not as a user would
+const cmp = bootstrap(ConfirmationDialog, { data: {} });
+cmp.confirm.subscribe((v) => expect(v).toBe(true)); // may never run
+cmp.confirm();
 ```
 
 ```ts
 // GOOD: drive it through the harness, as a user would
-it('should emit true when confirm button is clicked', async () => {
-  const opener = bootstrapDialog({});
-  const dialog = await getDialogHarness();
-  await dialog.clickConfirmButton();
-  expect(opener.closedResult).toBe(true);
-});
+const opener = bootstrapDialog({});
+const dialog = await getDialogHarness();
+await dialog.clickConfirmButton();
+expect(opener.closedResult).toBe(true);
 ```
 
-To change inputs during a test, use a Test Component and update its properties;
-Angular will propagate the change to the component under test:
+To change inputs during a test, update a Test Component's properties (Angular
+propagates the change), or change a **signal input** directly:
 
 ```ts
-@Component({
-  template: `<confirmation-dialog [data]="dialogData" />`,
-})
+@Component({ template: `<confirmation-dialog [data]="dialogData" />` })
 class TestComponent {
   dialogData: ConfirmationDialogData = { title: 'Initial', message: 'message', action: 'ok' };
-
   changeMessage(newMessage: string) {
     this.dialogData = { ...this.dialogData, confirmationMessage: newMessage };
   }
 }
 
-it('should update the message when the input changes', async () => {
-  const testComponent = bootstrap(TestComponent);
+it('reacts to input changes', async () => {
+  const host = bootstrap(TestComponent);
   const dialog = await getDialogHarness();
   expect(await dialog.getMessage()).toBe('message');
-  testComponent.changeMessage('New Message');
+  host.changeMessage('New Message');
   expect(await dialog.getMessage()).toBe('New Message');
 });
 ```
 
-A Test Component is still useful when you need to provide a complex
-configuration, test how a component reacts to input changes, test a specific
-use case (such as providing a template as content), or pass a template via a
-signal and `viewChild`. If the component under test uses **signal inputs**, you
-can change the signal directly and the component will react.
-
 ## `destroyAfterEach`
 
-Enable `destroyAfterEach: true` in your test setup to ensure test isolation and
-prevent state leaking between tests.
+Enable `destroyAfterEach: true` so each test is isolated:
 
-**Why it matters:**
+- **Prevents state leaking** between tests (a leading cause of order-dependent,
+  hard-to-debug failures).
+- **Cleans up the DOM** that components add, avoiding accumulation.
+- **Cleans up subscriptions** as components are destroyed.
+- Produces **hermetic** tests — each runs in its own isolated environment.
 
-- **Prevents state leaking** — without it, components and their services may not
-  be cleaned up after each test, causing values from one test to persist into
-  the next. This leads to order-dependent tests and difficult debugging.
-- **DOM cleanup** — Angular components add elements to the DOM; without
-  teardown, these accumulate and can cause conflicts or unexpected visual
-  results in later tests.
-- **Subscription cleanup** — when `destroyAfterEach` is true, components are
-  destroyed and their subscriptions cleaned up automatically.
-- **Hermetic tests** — each test runs independently in its own isolated
-  environment.
+Especially important for components with lifecycle hooks (`ngOnInit`,
+`ngOnChanges`, `ngOnDestroy`) or stateful services.
 
-Use it especially when testing components with lifecycle hooks (`ngOnInit`,
-`ngOnChanges`, `ngOnDestroy`) or components that rely on stateful services.
+## Properties of a good unit test
+
+- **Focused** — verifies one behavior.
+- **Understandable** — reads clearly; failures are self-explanatory.
+- **Fast** — runs in milliseconds.
+- **Deterministic** — same result every run; no reliance on time, ordering, or
+  external state.
+- **Resilient** — survives unrelated refactors; doesn't pin implementation.
+- **Hermetic** — no dependence on shared or external environment.
+- **Actionable** — a failure points straight at the problem.

@@ -127,9 +127,23 @@ and similar widely-used classes; let the consumer decide when to subscribe.
   ```
 
 - **Keep operator functions pure** — no side effects in `map`, `filter`, etc.
-  Effects on the outside world belong in the **subscribe callback** or in the
-  Observable's response, not inside operators. (`tap` exists for deliberate
-  side effects; keep it clearly separate.)
+  Effects on the outside world belong in the **subscribe callback** (or the
+  Observable's response), not inside operators.
+
+  ```ts
+  // ✅ Good: pure operators; the side effect lives in subscribe
+  this.http.delete(url).pipe(
+    map((rowCount) => rowCount > 0),
+    catchError(() => of(false)),
+  ).subscribe((ok) => alertUser(ok));
+
+  // ❌ Avoid: mutating outside state inside an operator
+  source.pipe(tap((v) => (this.currentValue = v))).subscribe();
+  ```
+
+- **Use `tap` for logging/debugging, not side effects.** `tap` is for observing
+  the stream (e.g. `tap((v) => console.log(v))`); don't use it to change
+  component state or the outside world — that belongs in `subscribe`.
 
 ### Avoid instantiating Observables directly
 
@@ -170,6 +184,31 @@ clause for the empty case before composing them.
   TypeScript style.
 - **Use a type annotation instead of `asObservable()`** to expose a `Subject` as
   a plain `Observable` — the annotation has no runtime cost.
+
+### Avoid creating new Observables after initialization
+
+Don't bind a template to a function or getter that **creates** an Observable.
+Each change-detection cycle calls it again, producing a *new* Observable
+instance every time — which breaks subscribe/unsubscribe and hurts performance.
+Create the Observable once, as an inline `readonly` property, and bind to it
+directly.
+
+```ts
+// ❌ Avoid: getEta() builds a new Observable on every change-detection cycle
+@Component({ template: `ETA: {{ getEta() | async }}` })
+class CoffeeMachine {
+  constructor(private readonly svc: CoffeeService) {}
+  getEta() { return this.svc.getEta().pipe(map((m) => m * 60)); }
+}
+// (a getter — `get eta()` — is the same trap in disguise)
+
+// ✅ Good: built once; template binds to the property
+@Component({ template: `ETA: {{ coffeeEta | async }}` })
+class CoffeeMachine {
+  private readonly svc = inject(CoffeeService);
+  readonly coffeeEta = this.svc.getEta().pipe(map((m) => m * 60));
+}
+```
 
 ## Multicasting
 

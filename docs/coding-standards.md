@@ -53,6 +53,20 @@ TypeScript-language rules (naming, types, visibility, immutability, etc.) see
 - **Never call lifecycle methods directly.** They may only be called by Angular
   (in production and in tests). The one exception is calling
   `super.ngOnInit()` from an overriding method in a subclass.
+- **Never emit a component's `EventEmitter` from another component.** Mark
+  `output` members `private`/`protected` where possible; even when an output is
+  `public`, only the component that owns it may call `.emit()`. Emitting from
+  outside bypasses how Angular wires events and makes behaviour unpredictable —
+  communicate through the component's own API or shared state instead.
+
+  ```ts
+  // ❌ Avoid: reaching into another component to fire its output
+  @ViewChild(Child) child!: Child;
+  save() { this.child.saved.emit(true); }   // not yours to emit
+
+  // ✅ Good: the child emits its own output; the parent listens
+  // child.ng.html / parent template:  <app-child (saved)="onSaved($event)">
+  ```
 - Express derived state reactively with **`computed`**, not by recomputing in
   hooks. See [rxjs-and-state.md](rxjs-and-state.md#signals).
 

@@ -42,6 +42,39 @@ common Angular testing guidance.
 - **Control the data** the test depends on; don't rely on framework or factory
   defaults for values the assertion cares about.
 
+## Test setup — prefer a `setup` function over `beforeEach`
+
+Prefer a **`setup()` function called at the start of each test** over a shared
+`beforeEach`. It makes each test self-contained, lets a test override only what
+it needs, and keeps setup visible where it's used instead of hidden above.
+
+```ts
+// ✅ Good: explicit setup, per-test overrides, returns what tests need
+interface SetupOptions {
+  isAdmin?: boolean;
+}
+function setup({ isAdmin = false }: SetupOptions = {}) {
+  const user = createUser({ isAdmin });
+  const fixture = bootstrap(ProfileCard, { user });
+  const harness = getHarness(ProfileCardHarness);
+  return { user, fixture, harness };
+}
+
+it('shows the admin badge for admins', async () => {
+  const { harness } = setup({ isAdmin: true });
+  expect(await harness.hasAdminBadge()).toBe(true);
+});
+
+// ❌ Avoid: beforeEach with shared mutable state the reader must scroll up to find
+let harness: ProfileCardHarness;
+beforeEach(() => { harness = ...; });   // every test is coupled to one setup
+```
+
+- Return an object the test destructures — tests pull out only what they use.
+- Pass options for the few fields a test varies; everything else stays a default.
+- Reserve `beforeEach` for genuinely universal, side-effecting setup (e.g.
+  `TestBed.configureTestingModule`).
+
 ## Test data
 
 - Create test data with **factory methods** (especially when you'd otherwise
@@ -122,6 +155,52 @@ Guidance:
   asserts nothing meaningful and makes tests brittle.
 - **Don't instantiate fake API clients directly** — obtain them through the
   provided accessor.
+
+### How to decide (real → fake → stub → interaction)
+
+1. **Can you use the real implementation?** Use it if it's fast, deterministic,
+   and has simple dependencies. Most accurate.
+2. **If not, is there (or can you write) a fake?** A fake is a lightweight working
+   implementation with fidelity to the real contract.
+3. **Only to steer one specific path**, stub a return value — sparingly, since
+   stubs couple the test to implementation and go stale.
+4. **Only to assert an effect happened**, verify the interaction (mock) — the
+   most brittle; reserve for state-changing calls.
+
+### Creating a fake service
+
+A fake is a real class implementing the same interface, backed by in-memory
+state — not a pile of stubs. Provide it through DI in the test.
+
+```ts
+// ✅ Good: a fake with real behaviour and fidelity to the contract
+class FakeEnvironmentService implements EnvironmentService {
+  private readonly flags = new Map<string, boolean>();
+  isProd(): boolean { return false; }
+  isEnabled(flag: string): boolean { return this.flags.get(flag) ?? false; }
+  // test-only helper to arrange state
+  setEnabled(flag: string, value: boolean): void { this.flags.set(flag, value); }
+}
+
+// wired up in setup()
+TestBed.configureTestingModule({
+  providers: [{ provide: EnvironmentService, useClass: FakeEnvironmentService }],
+});
+```
+
+- Implement the **interface** so the compiler keeps the fake honest as the real
+  one evolves.
+- Give it small test-only arrange helpers (`setEnabled`), not getters that just
+  mirror fields.
+- Keep one fake per collaborator, reused across tests — don't hand-roll stubs in
+  every test.
+
+### Don't test your dependencies
+
+Test **your** code, not the framework or a third-party library. Assume the
+Angular router, `HttpClient`, RxJS, etc. already work. If you find yourself
+asserting a library's behaviour, delete the test or move it to a thin wrapper you
+own.
 
 ### Mocks vs. spies
 

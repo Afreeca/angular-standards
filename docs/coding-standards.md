@@ -267,6 +267,23 @@ function to another file.
   `0` — use the value directly.
 - Treat **placeholder selectors** like CSS rule declarations for ordering.
 
+### SassDoc
+
+Document reusable Sass symbols with **SassDoc** (`///` comments), the same way
+you'd JSDoc a TypeScript export:
+
+```scss
+/// Applies the standard card elevation shadow.
+/// @param {Number} $level - elevation step (1–5)
+/// @output `box-shadow`
+@mixin elevation($level) { ... }
+```
+
+- Document every **public** mixin, function, and variable (`@forward`-ed symbols).
+- Use `@param`, `@return`, `@output`, `@example`, `@access` where they add
+  information — not to restate the name.
+- Mark internal-only symbols `@access private`.
+
 ### Source organization
 
 - **Restrict visibility** of variables, functions, and mixins — prefer private

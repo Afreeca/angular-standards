@@ -228,6 +228,40 @@ readonly coffeeEta = this.coffeeMaker.getEta().pipe(
   which leaks.
 - `publishReplay(1)` + `refCount()` achieves the same effect.
 
+## State management
+
+Choose the **smallest** tool that holds the state:
+
+1. **Local component state → signals.** A `signal` for a value, `computed` for
+   derived state, `effect` only for side effects. No library needed.
+2. **Shared, read-mostly state → a `providedIn: 'root'` service exposing
+   signals** (or a cold Observable). Keep the writable signal private; expose a
+   `readonly` signal or an `asReadonly()` view.
+3. **Complex async / event-heavy flows → RxJS** in the service, surfaced to
+   components via `toSignal`/`AsyncPipe`.
+4. **Large cross-feature state → a signal store** (e.g. NgRx SignalStore) only
+   when the app genuinely needs it — don't reach for a global store by default.
+
+```ts
+// ✅ Good: service owns the state; writes are encapsulated
+@Injectable({ providedIn: 'root' })
+export class CartStore {
+  private readonly itemsSignal = signal<readonly CartItem[]>([]);
+  readonly items = this.itemsSignal.asReadonly();
+  readonly total = computed(() => this.items().reduce((n, i) => n + i.price, 0));
+
+  add(item: CartItem): void {
+    this.itemsSignal.update((items) => [...items, item]);  // new array, immutable
+  }
+}
+```
+
+- **One source of truth** per piece of state; derive everything else.
+- **Mutate through methods**, not by exposing a writable signal/subject.
+- Keep state **immutable** (see
+  [coding-standards.md](coding-standards.md#immutability--change-detection)) so
+  `OnPush` and `computed` react correctly.
+
 ## Testing Observables
 
 - **Don't put assertions inside `subscribe` callbacks** — the test can pass when

@@ -23,6 +23,8 @@ review checklist.
   `toSignal` / `AsyncPipe`, subscription cleanup, operators, and multicasting.
 - **[Testing Standards](docs/testing-standards.md)** — core testing principles,
   test doubles, harnesses, test components, and `destroyAfterEach`.
+- **[Error Handling](docs/error-handling.md)** — throwing, catching, custom
+  error types, async and RxJS error flow, and Angular `ErrorHandler`.
 - **[Error Message Guidelines](docs/error-messages.md)** — specific, actionable,
   consistent error messages.
 - **[Documentation Best Practices](docs/documentation.md)** — minimum viable

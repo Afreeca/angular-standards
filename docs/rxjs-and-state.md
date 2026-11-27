@@ -4,11 +4,15 @@ Conventions for Observables, Signals, and reactive data flow in Angular.
 
 ## Prefer Signals and `AsyncPipe` over manual subscription
 
-- **Don't subscribe directly** in components for values you render. Use
-  **`toSignal()`** or the **`async` pipe** in the template — both handle
-  subscribing and unsubscribing for you.
-- Reach for a manual `subscribe()` only for genuine side effects (not for data
-  that is simply displayed), and when you do, **always clean it up**.
+Most of the time, data presented to a component as an Observable should be
+passed on to the template **as an Observable** (or a Signal) — don't subscribe
+manually.
+
+- **`toSignal()`** converts an Observable to a Signal and handles
+  subscribing/unsubscribing for you.
+- The **`async` pipe** does the same in the template.
+- Use RxJS operators (`map`, `filter`, …) to shape the data *before* it reaches
+  the template.
 
 ```ts
 @Component({
@@ -21,53 +25,175 @@ export class CoffeeMachine {
 }
 ```
 
+### `AsyncPipe` gotchas
+
+- **Not-yet-emitted Observables read as `null`.** In an interpolation that shows
+  nothing (usually fine), but when bound to a child input
+  (`<show-user [user]="obs | async">`) the child is initialized with `null` even
+  if the type system forbids it — often a null-reference bug. Guard with `@if`:
+
+  ```html
+  @if (obs | async; as user) {
+    <show-user [user]="user"></show-user>
+  }
+  ```
+
+- **Each `async` pipe creates its own subscription.** With a cold,
+  non-multicast Observable this means multiple executions (even multiple HTTP
+  requests). Use the pipe once and store the value with `@let`, or multicast
+  (below).
+
 ## Signals
 
-- **`signal`** — a reactive primitive that holds a value and notifies readers
-  when it changes.
-- **`computed`** — a derived signal, recomputed when its inputs change.
-- **`effect`** — runs a function whenever a signal it reads changes; use for
-  side effects, not for deriving state.
+- **`signal`** — holds a value and notifies readers when it changes.
+- **`computed`** — a derived signal; express derived state with it rather than
+  recomputing manually. Recomputed when its inputs change.
+- **`effect`** — runs when a signal it reads changes; use for side effects, not
+  for deriving state.
 - Prefer **signal-based inputs**: `readonly value = input<number>()` returns a
   reactive `Signal<number | undefined>`, unlike `@Input()` which has no
-  automatic reactivity.
+  automatic reactivity. Query content/children reactively too
+  (`contentChildren`, `viewChild`) and derive with `computed`.
 
-## Clean up subscriptions
+## If you must subscribe, clean up
 
-If you must subscribe manually, unsubscribe to avoid memory leaks. Options, in
-rough order of preference:
+When `AsyncPipe`/`toSignal` is genuinely infeasible and you call `.subscribe()`
+in the component, you **must** unsubscribe. A subscriber is held on a list; with
+no weak references, that list keeps the subscriber (and everything it references)
+from being garbage-collected for as long as the list lives — for a service,
+potentially forever.
 
-1. `toSignal()` / `async` pipe (no manual teardown needed).
-2. `takeUntilDestroyed()`.
-3. Store the `Subscription` and unsubscribe in `ngOnDestroy`.
+- **Failing to unsubscribe usually causes a memory leak**, often a bad one.
+- Exception: if the Observable has a fixed lifespan or completes in known time
+  (e.g. `Observable.of(...)`), not unsubscribing won't leak. Unless you're
+  *sure* it's safe, assume the burden is yours.
 
-## Observables from services
+### Use `takeUntilDestroyed`
 
-- Services should generally **return cold Observables** and let the consumer
-  decide when to subscribe.
-- **Don't instantiate Observables directly** inside subscription handlers, and
-  avoid nesting subscriptions — compose with operators (`switchMap`,
-  `mergeMap`, `concatMap`) instead.
-- **Initialize Observable properties inline** where possible, rather than
-  reassigning them after component/directive initialization.
+Prefer the `takeUntilDestroyed` operator (from `@angular/core/rxjs-interop`) for
+subscriptions that need cleanup on component/directive destruction. Pass a
+`DestroyRef` explicitly to avoid surprise runtime errors.
+
+```ts
+import { DestroyRef, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+
+export class CoffeeMachine {
+  private readonly destroyRef = inject(DestroyRef);
+  // ...
+  source$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(/* ... */);
+}
+```
+
+### Don't track the `Subscription` object
+
+Subscribing returns a `Subscription`, but **don't reference, assign, track, or
+manually `unsubscribe()` it.** Always use `takeUntil` / `takeUntilDestroyed` to
+clean up the underlying subscription instead.
+
+## Services return cold Observables
+
+Prefer returning **cold Observables** from the methods of services, injectables,
+and similar widely-used classes; let the consumer decide when to subscribe.
 
 ## Operators
 
-- Use the **`pipe()`** function to compose operators; write custom operators as
-  functions that take and return an Observable.
-- **Keep operator functions pure** — no side effects inside `map`, `filter`,
-  etc. Use `tap` for logging/side effects, and keep it clearly separate.
-- Annotate Observable properties with an explicit type where it aids clarity.
+- Compose with **pipeable operators**: `source.pipe(...operators)`.
+- **Extract common operator sequences into a new operator** with `pipe()` — even
+  a one-off sequence can read better as a named operator function:
+
+  ```ts
+  function extractMachines(
+    machineCache: Map<string, CoffeeMachine>,
+  ): OperatorFunction<OfficeState, CoffeeMachine> {
+    return (obs) =>
+      obs.pipe(
+        mergeMap((state) => state.machineIds),
+        map((id) => machineCache.get(id)),
+        filter((m) => m != null && !m.inMaintenanceMode),
+      );
+  }
+  ```
+
+- **Keep operator functions pure** — no side effects in `map`, `filter`, etc.
+  Effects on the outside world belong in the **subscribe callback** or in the
+  Observable's response, not inside operators. (`tap` exists for deliberate
+  side effects; keep it clearly separate.)
+
+### Avoid instantiating Observables directly
+
+You rarely need to. The source usually comes from a library (Angular, XHR) or an
+RxJS creation function (`timer`, `of`, `from`); most of the rest of the time you
+want a `Subject` (both Observable and Observer). If you genuinely must wrap a
+callback-based library, use `new Observable()` — **not** `Observable.create()`
+(which has the wrong type).
+
+### Avoid Observables inside subscription handlers
+
+Don't call `mySubject.next(...)` from inside `myObs.subscribe(...)`. It decouples
+the two, so RxJS loses control between the subscription firing and the `next`
+call — leading to dropped errors, subscription leaks, and race conditions.
+Compose with a pipe instead:
+
+```ts
+// GOOD
+readonly myExposedObs = this.myObs.pipe(map((val) => foo(val)));
+```
+
+### Guard variadic operators
+
+Operators that take a variable number of arguments (e.g. `zip`) may **never
+complete or emit** if given an empty collection — often a bug. Add a guard
+clause for the empty case before composing them.
+
+## Observable properties
+
+- **Initialize inline, in the declaration.** Reduces duplication and line count,
+  removes the need for explicit typing, and keeps everything about the
+  observable in one place.
+- **Mark them `readonly`.** An observable represents change over time;
+  reassigning it creates two "time axes" and complicates teardown.
+- **Bind to the property directly in the template** (`{{ coffeeEta | async }}`),
+  rather than through a getter/method — a method call runs every change-detection
+  cycle, and a getter that only returns a field is contrary to accepted
+  TypeScript style.
+- **Use a type annotation instead of `asObservable()`** to expose a `Subject` as
+  a plain `Observable` — the annotation has no runtime cost.
 
 ## Multicasting
 
-- Understand hot vs. cold Observables. Use multicasting operators
-  (`share`, `shareReplay`) deliberately.
-- Use **`shareReplay` with caution** — be explicit about buffer size and
-  `refCount` to avoid leaking subscriptions or replaying stale values.
+For Observables that complete (e.g. HTTP requests), avoid multiple-subscription
+problems by multicasting:
+
+```ts
+readonly coffeeEta = this.coffeeMaker.getEta().pipe(
+  /* ...operators... */
+  shareReplay({ bufferSize: 1, refCount: true }),
+);
+```
+
+- **Use the config-based `shareReplay({ bufferSize: 1, refCount: true })`**, not
+  `shareReplay(1)`: with `shareReplay(1)` the source keeps being observed even
+  after all subscribers unsubscribe (possibly beyond the component's lifetime),
+  which leaks.
+- `publishReplay(1)` + `refCount()` achieves the same effect.
+
+## Testing Observables
+
+- **Don't put assertions inside `subscribe` callbacks** — the test can pass when
+  it should fail if the callback never runs. Keep `expect` outside, or use
+  `firstValueFrom` in an `async` test:
+
+  ```ts
+  const value = await firstValueFrom(myObservable);
+  expect(value).toBe(600613);
+  ```
+
+- To assert a **sequence**, pipe through `take(n)` then `toArray()` and await
+  `firstValueFrom`.
 
 ## Immutability & change detection
 
-See [coding-standards.md](coding-standards.md#immutability--change-detection).
 With `OnPush`, Angular detects changes by **reference**, so always produce new
-objects/arrays (spread, `map`, `filter`) rather than mutating in place.
+objects/arrays (spread, `map`, `filter`) rather than mutating in place. See
+[coding-standards.md](coding-standards.md#immutability--change-detection).

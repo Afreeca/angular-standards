@@ -1,113 +1,82 @@
-# Coding Standards
+# Angular Coding Standards
 
-General conventions for Angular components and TypeScript code.
+Conventions for Angular components, templates, services, and styling. For
+TypeScript-language rules (naming, types, visibility, immutability, etc.) see
+[typescript.md](typescript.md); for reactive data see
+[rxjs-and-state.md](rxjs-and-state.md).
 
-## Naming
+## Naming & files
 
-- **Variable names must mean something.** Avoid redundant suffixes that add no
-  information — e.g. `tooltipData` usually adds nothing over `data`.
-- **Keep strings together** (e.g. grouped constants) so they are easier to
-  search for.
-- If a CSS class name exists only to target a test harness, use a
-  `data-test-name` attribute instead of a class.
+- Angular file names follow the [TypeScript style](typescript.md) conventions.
+- **End template file names with `.ng.html`** so tooling can tell which HTML
+  files have Angular features enabled (and highlight them correctly).
+- For class names, **avoid Angular-specific suffixes** (`*Component`,
+  `*Service`) unless they genuinely add information or disambiguate. A service
+  `AnalyticsLogger` needs no `_service` suffix.
+- If a CSS class exists only to target a test harness, use a `data-test-name`
+  attribute instead of a class.
 
-## TypeScript
+## Project structure
 
-- **Always add return types** to functions and methods.
-- Use **`readonly`** for any value that is assigned once and never reassigned.
-- Prefer **`private`** / **`protected`** visibility for functions and
-  variables. Use `protected` for members accessed from the template, `private`
-  for members used only inside the component.
-- **Do not use type or non-nullability assertions** (`x as SomeType`, `y!`).
-  Both only silence the compiler and insert no runtime check, so they can cause
-  a crash at runtime. Trailing non-null casts are banned — prefer a dedicated
-  "exists" check.
-- Errors should start out typed as **`unknown`**. Instead of repeatedly casting
-  the error, write a
-  [user-defined type guard](https://www.typescriptlang.org/docs/handbook/advanced-types.html#user-defined-type-guards).
-- **Don't mix `await` and `.then()`** promise-chaining styles in the same flow.
-- **Keep `try` blocks focused** — limit the amount of code inside a `try` block
-  where it can be done without hurting readability.
-- **Prefer `for...of` over `forEach`.**
-- **Don't create member variables that are only used in the constructor.** If a
-  value is only used during construction, scope it to the constructor body.
-  This makes the class more stateless and easier to reason about.
+- **Co-locate** a component's files by feature: the `.ts`, `.ng.html`, `.scss`,
+  test file, and its test harness (in a `testing/` subfolder) live together.
+- Group files by **feature**, not by file type.
 
-## Angular components
+## Components
 
-- **The constructor should always be the first method.**
-- Keep components **use-case agnostic** when they are meant to be generic.
-- **Always clean up observables** by unsubscribing from them.
-- Use **signal-based inputs**:
-  - `@Input()` has no automatic reactivity.
-  - `readonly value = input<number>()` returns a `Signal<number | undefined>`
-    that is automatically reactive.
-- Know the reactive primitives:
-  - **`viewChild`** — get a reference to a template or component from within
-    another component.
-  - **`signal`** — a reactive primitive that tracks changes in values and
-    triggers effects.
-  - **`effect`** — run a function whenever a signal it reads changes.
-- **Avoid calling functions from the template.** Assign the result to a signal,
-  use a pipe, or move the text into the template directly.
-- **Avoid `@for` loops for rendering UI components when dynamic content is
-  minimal.** If only a small amount of data (e.g. a count or a visibility flag)
-  is dynamic, define each component instance explicitly in the HTML. This
-  favours clarity and maintainability over minimal code repetition.
+- **The constructor is the first method** in the class.
+- Keep a component **use-case agnostic** when it is meant to be generic/reusable.
+- Follow the standard [in-file order](#file-structure).
+
+### Lifecycle
+
+- **Avoid all lifecycle hooks except `ngOnInit` and `ngOnDestroy`.** With
+  signal-based APIs you generally don't need the others. Use `afterNextRender` /
+  `afterEveryRender` when you must interact with the DOM directly.
+- **Prefer one-time setup in the constructor, not `ngOnInit`.** Use `ngOnInit`
+  only when the initialization strictly requires reading a component input. This
+  applies to *one-time setup only* — derive state from inputs with `computed` or
+  a resource-based API, never by copying inputs in `ngOnInit`.
+- **Never call lifecycle methods directly.** They may only be called by Angular
+  (in production and in tests). The one exception is calling
+  `super.ngOnInit()` from an overriding method in a subclass.
+- Express derived state reactively with **`computed`**, not by recomputing in
+  hooks. See [rxjs-and-state.md](rxjs-and-state.md#signals).
+
+### Animations
+
+- **Avoid `@angular/animations`** — it is bloated, adds extra change-detection
+  cycles, and has potential memory leaks. Prefer CSS-based animations.
+- Use Angular's `animate.enter` / `animate.leave` hooks to animate elements as
+  they enter and leave the DOM (works for both CSS- and JS-based animations).
+
+## Templates
+
+- Inline templates are fine for **small templates (~5 lines)**; prefer a
+  separate `.ng.html` file if the template may grow. Test components may use
+  inline templates freely (they tend to be small and stable).
+- **Group elements with `<ng-container>`** when applying a directive that needs
+  no DOM element and the container would carry no styles — it reduces the number
+  of DOM nodes the browser renders. Prefer it over an empty `div`/`span`.
+- **Keep allow-listed templates formatted.** If a template is allow-listed for
+  Prettier, keep it formatted (or add a `<!-- prettier-ignore -->` comment);
+  don't leave it half-formatted.
+- **Avoid calling functions from the template** — a template function runs every
+  change-detection cycle. Bind to a signal or an observable property, or use a
+  pipe.
 - **Avoid `innerHTML`.**
-- **Encapsulate responsiveness inside the component.** Responsive changes should
-  be handled by the component itself. Use the template context to pass
-  elements. This keeps reactivity internal, minimises re-computations, and
-  improves clarity.
-- **Encapsulate styling and elements inside the component.** Ideally styling is
-  part of the component, avoiding the need for a styling wrapper class at the
-  parent when injecting or passing text to a child.
-
-## CSS
-
-- **Don't prefix CSS classes** — classes are encapsulated inside their
-  component.
-- **Don't style components directly**; apply a class instead.
-- **Don't nest CSS.**
-- Keep CSS rules **alphabetically ordered**.
-- Make sure every style added is actually **needed and used**.
-- **Don't use auto-generated classes** (e.g. `-mdc`) as selectors — target the
-  stable equivalent (e.g. `mat-mdc`) instead.
-
-## File structure
-
-TypeScript files generally follow this structure:
-
-1. Constants
-2. Interfaces & enums
-3. Class definition:
-   1. Service injection (`inject()` statements)
-   2. Inputs, Outputs, ViewChildren, etc.
-   3. Fields
-   4. Constructor
-   5. Angular lifecycle hooks (except `ngOnDestroy`)
-   6. Methods — generally ordered by when they are called, e.g.
-      `loadRecords()` → `validateInput()` → `submitChanges()`
-   7. `ngOnDestroy` lifecycle hook
-4. Top-level functions
-5. Test-only export statement (if any)
 
 ## Content projection
 
-When injecting content into a child element, use **`ng-container`** and pass
-only the content (e.g. text) rather than wrapping it in a `div` or `span`. This
-avoids adding an extra element to the DOM, and lets the child component render
-the content with the appropriate elements and styling.
+When injecting content into a child element, use **`ng-container`** and pass only
+the content (e.g. text) rather than wrapping it in a `div`/`span`. This avoids an
+extra DOM element, and lets the child render the content with appropriate
+elements and styling.
 
 ### `ng-content`
 
-**Purpose:** projection of external content — a placeholder for content coming
-from the parent component.
-
-**Use cases:**
-
-- Custom reusable components that allow insertion of custom content.
-- Building design systems and wrapper components.
+Projects external content — a placeholder for content from the parent. Use for
+custom reusable components and wrapper/design-system components.
 
 ```html
 <!-- my-card.component.html -->
@@ -123,85 +92,91 @@ from the parent component.
 </my-card>
 ```
 
-```html
-<!-- result in DOM -->
-<div class="card">
-  <p>This content will be projected inside the card</p>
-</div>
-```
-
 ### `ngTemplateOutlet`
 
-Use when you want **flexibility** — render any template passed from the parent.
+Use when you want flexibility — render any template passed from the parent.
 
 ```ts
-// child component
 message = input<() => TemplateRef<unknown>>();
 ```
 
 ```html
-<!-- child template -->
-<ng-container [ngTemplateOutlet]="message()"></ng-container>
+<!-- child --> <ng-container [ngTemplateOutlet]="message()"></ng-container>
 ```
 
 ```html
 <!-- parent -->
-<ng-template #myDescription>
-  My <b>description</b>.
-</ng-template>
+<ng-template #myDescription>My <b>description</b>.</ng-template>
 <my-component [message]="() => myDescription"></my-component>
 ```
 
 ### `select`
 
-Use when you want to **project static HTML or elements** from the parent into
-specific slots. The `select` attribute is only valid on `<ng-content>`, not
-`<ng-container>`.
+Use when you want to project static HTML into specific slots. `select` is only
+valid on `<ng-content>`, not `<ng-container>`.
 
 ```html
-<!-- child -->
-<ng-content select="[description]"></ng-content>
+<!-- child --> <ng-content select="[description]"></ng-content>
+<!-- parent --> <my-component><div description>My <b>description</b>.</div></my-component>
 ```
 
-```html
-<!-- parent -->
-<my-component>
-  <div description>My <b>description</b>.</div>
-</my-component>
-```
-
-When using `ng-content` with `select`, prefix the attribute so it is clear
-which component it belongs to (e.g. `myFeatureCardDescription`), as it can
-otherwise be confusing.
+Prefix the projection attribute (e.g. `myFeatureCardDescription`) so it is clear
+which component it belongs to.
 
 ### Basic inputs vs. `ng-content`
 
-**Use `@Input()` (ordinary inputs) when:**
+**Use `@Input()`/`input()` when** the content is simple (string, number), you
+want parent-to-child data binding, and you want the component easy to test/reuse.
 
-- The content is simple — a string title, description, or number.
-- You want parent-to-child **data binding**, not DOM content.
-- You want to keep the component easy to test and reuse.
+**Use `ng-content` when** you need to project HTML (not plain data), support
+rich formatting (icons, links, bold), or give the parent full template control.
 
-**Use `ng-content` when:**
+## Services
 
-- You need to project **HTML content**, not just plain data.
-- You want rich formatting — icons, links, bold text inside the
-  title/description.
-- You want to give the parent full template control.
+- **Always set `providedIn: 'root'`** on injectables unless you have a reason
+  not to — this keeps a service's JS out of the bundle unless it is injected.
+- When you deliberately *don't* want a global singleton (rare), provide the
+  service via the `providers` property of a component, directive, or route.
+
+## CSS
+
+- **Don't prefix CSS classes** — they are encapsulated inside their component.
+- **Don't style components directly**; apply a class instead.
+- **Don't nest CSS.**
+- Keep rules **alphabetically ordered**, and make sure every style is used.
+- **Don't use auto-generated classes** (e.g. `-mdc`) as selectors — target the
+  stable equivalent (e.g. `mat-mdc`).
+- **Encapsulate styling, elements, and responsiveness inside the component.**
+  Responsive behaviour should be handled by the component itself (use the
+  template context to pass elements), avoiding the need for a styling wrapper
+  class at the parent. This keeps reactivity internal and improves clarity.
+
+## File structure
+
+TypeScript files generally follow this order:
+
+1. Constants
+2. Interfaces & enums
+3. Class definition:
+   1. Service injection (`inject()` statements)
+   2. Inputs, Outputs, ViewChildren, etc.
+   3. Fields
+   4. Constructor
+   5. Angular lifecycle hooks (except `ngOnDestroy`)
+   6. Methods — ordered by when they're called (`loadRecords()` →
+      `validateInput()` → `submitChanges()`)
+   7. `ngOnDestroy`
+4. Top-level functions
+5. Test-only export statement (if any)
 
 ## Immutability & change detection
 
-Immutability matters in Angular, particularly for change detection. Angular
-uses object references to detect changes in component state. If an object is
-mutated directly, Angular may not detect the change — especially with the
-`OnPush` change detection strategy, which relies on reference changes. By
-creating a new object rather than mutating an existing one, Angular can
-properly detect that state has changed.
-
-In practice:
+Immutability matters for change detection. Angular detects changes by **object
+reference**; mutating an object in place may not trigger a new change-detection
+cycle, especially with `OnPush`. Create new objects instead of mutating.
 
 - Avoid directly modifying objects or arrays in components.
 - Use `Object.assign()` or the spread operator to create new objects.
-- For arrays, prefer `map()`, `filter()`, or the spread operator instead of
-  mutating with `push()`, `pop()`, etc.
-- This ensures Angular is aware of state changes and updates the UI accordingly.
+- For arrays, prefer `map()`, `filter()`, or the spread operator over `push()` /
+  `pop()`.
+- This keeps Angular aware of state changes so it updates the UI.

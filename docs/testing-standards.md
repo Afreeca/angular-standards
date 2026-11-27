@@ -35,6 +35,19 @@ common Angular testing guidance.
 - **Make test failures actionable.** A failure message should make the cause
   obvious without debugging.
 
+## Behavior-driven & minimal tests
+
+- **One test per behavior**, named after the behavior it verifies
+  (`it('disables submit while saving')`), not after the method. Adding a behavior
+  means adding a test, not expanding an existing one.
+- **Write the minimum test** that proves the behavior — the smallest arrange and
+  the narrowest assertion. Extra setup and extra expectations are noise that make
+  the test brittle and its intent unclear.
+- **Make hard-to-test code testable by introducing a seam**, not a back door.
+  Inject the awkward dependency (a clock, a random source, an API client) as an
+  object the test can replace with a fake, instead of reaching into internals or
+  adding test-only flags to production code.
+
 ## Test structure
 
 - Structure every test as **Arrange, Act, Assert**.
@@ -127,6 +140,116 @@ expect(options.map((o) => o.nativeElement.innerText)).toEqual(
 - **Change-detector tests are harmful** — don't write tests whose only purpose
   is to assert that a value was passed through unchanged; they pin implementation
   without verifying behavior.
+- **Assert partially when only some fields matter.** Use matchers like
+  `jasmine.objectContaining` / `jasmine.any(...)` so a test states exactly what it
+  cares about and ignores the rest (e.g. a callback argument).
+
+  ```ts
+  expect(store.update).toHaveBeenCalledWith({
+    agent: jasmine.objectContaining({ displayName: 'New name' }),
+    onSuccess: jasmine.any(Function),   // we don't care which function
+  });
+  ```
+
+## Working with time, the DOM, and dialogs
+
+**Dates / time — control the clock.** Never let a test read the real
+`Date.now()`; it makes the test non-deterministic. Freeze time to a fixed value
+(a `describeWithDate`-style wrapper, or inject a fake clock) and assert against
+that constant.
+
+```ts
+const DATE = new Date('2021-01-01T08:10:00.000');
+// every test in this block sees Date.now() === DATE
+```
+
+**DOM elements — go through the harness, read `innerText`.**
+
+- Interact via a component **harness**, not raw `document`/`DebugElement`, unless
+  you're testing a plain native element or a component that has no harness.
+- Prefer **`innerText`** over `textContent` for assertions — `textContent`
+  includes hidden characters and doesn't collapse whitespace.
+
+**Dialogs — open and drive them as a user.** Bootstrap a dialog through the
+test dialog opener, then interact through harnesses and assert on the closed
+result — don't poke the dialog instance.
+
+```ts
+it('closes with the value', async () => {
+  const instance = bootstrap(
+    MatTestDialogOpener.withComponent(MyDialog, { data: { value: 'xyz' } }),
+  );
+  const close = await getHarness(MatButtonHarness.with({ text: 'Close' }));
+  await close.click();
+  expect(instance.closedResult).toEqual('xyz');
+});
+```
+
+## Async testing
+
+- **Prefer truly-async tests over fake-async.** Real-async testing comes with
+  **observable matchers** and avoids the foot-guns of manually advancing a fake
+  clock. Reach for `fakeAsync`/`tick` only when you must.
+- **Don't subscribe to Observables (or inject spies) just to assert emissions.**
+  Use an observable matcher (`toEmit(...)`), or capture the last value with a
+  helper / `firstValueFrom`, and assert outside any `subscribe` callback.
+- **Use a `ReplaySubject` to test hot Observables**, so a late subscriber still
+  sees the value.
+
+```ts
+it('emits the edited agent', async () => {
+  const onEdit = captureLastValue(get(AgentApi).onEdit$);  // or firstValueFrom
+  await doStuff();
+  expect(onEdit).toEmit({ name: 'Jane Doe' });
+});
+```
+
+## Testing callbacks
+
+Don't put the only `expect` **inside** a callback — if the code under test is
+broken and never calls back, the assertion never runs and the test **passes
+falsely** (common with async code). Instead, have the callback record a simple
+value, and assert that value in the normal assert block.
+
+```ts
+// ❌ Avoid: assert lives inside the callback — may never run
+it('loads data', async () => {
+  spyOn(dataService, 'fetchData').and.returnValue('data');
+  myService.onDataLoaded.then((result) => {
+    expect(result).toBe('data');   // silently skipped if it never fires
+  });
+});
+
+// ✅ Good: callback sets a value; assert it afterwards
+it('loads data', async () => {
+  spyOn(dataService, 'fetchData').and.returnValue('data');
+  let loaded: string | undefined;
+  myService.onDataLoaded.then((result) => (loaded = result));
+  await myService.load();
+  expect(loaded).toBe('data');
+});
+```
+
+## Helper & factory methods
+
+- **Helper methods** move *unimportant* details out of the test body so the
+  reader can focus on how the arrangement relates to the assertion. A good helper
+  clarifies that relation; a bad one hides it and makes the test look incomplete.
+- **Factory methods** are named constructors used only in tests: they build a
+  complex object with sensible defaults and let each test pass only the one or
+  two fields it cares about (see [Test data](#test-data)).
+
+  ```ts
+  // factory = named constructor with arbitrary defaults
+  function createAccount(
+    balance = 100_000,
+    status: Status = Status.OPEN,
+    country: RegionCode = RegionCode.US,
+  ): Account {
+    return new Account().setBalance(balance).setStatus(status).setRegion(country);
+  }
+  const account = createAccount(0);   // the test only cares about an empty balance
+  ```
 
 ## Choosing test doubles
 
@@ -235,6 +358,47 @@ one.
 - **Harness selector methods should be prefixed with `get`.**
 - A harness should **throw when an element is not found**, not return nothing.
 - A harness should expose **only functions related to the harness itself.**
+
+### Emulate the user
+
+When a harness interacts with its host component, it should replicate what a
+**user** would do (click the button, type in the field) — **never reach into the
+component's own methods**.
+
+```ts
+// ❌ Avoid: harness pokes the component instance directly
+async close(): Promise<void> {
+  const component = this.getDebugEl(...).componentInstance;
+  await component.close();
+}
+
+// ✅ Good: harness drives the UI as a user would
+async close(): Promise<void> {
+  const button = await this.getCloseButton();
+  await button.click();
+}
+```
+
+### Avoid wrapper methods
+
+Don't add a harness method that just performs a single straightforward action on
+a child — **expose a getter that returns the child's harness** instead, so tests
+get its full API.
+
+```ts
+// ❌ Avoid: thin wrapper exposes one action, hides the rest
+await harness.clickUndoButton();
+expect(await harness.isUndoButtonDisabled()).toBe(true);
+
+// ✅ Good: expose the child harness; the test uses all of it
+const undo = await harness.getUndoButton();   // Promise<MatButtonHarness>
+await undo.click();
+expect(await undo.isDisabled()).toBe(true);
+expect(await undo.getText()).toBe('Please wait');
+```
+
+Exception: a wrapper is fine for a **complex or multi-step** interaction where
+the details genuinely don't matter (triggering a menu, closing a dialog).
 
 ### Custom harnesses
 

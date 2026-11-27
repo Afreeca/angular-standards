@@ -41,6 +41,18 @@ Enter your email address in the format: name@example.com
 - Prefer a stable structure: what happened, which value caused it, and what to
   do next.
 
+```text
+# Inconsistent: three different shapes for the same kind of failure
+Bad timeout value.
+The retry count you gave (-1) isn't allowed.
+ERROR: batchSize=0
+
+# Consistent: <what happened> (<value>). <what to do>.
+Invalid timeout (-5). Use a value between 1 and 300 seconds.
+Invalid retry count (-1). Use a value of 0 or greater.
+Invalid batch size (0). Use a value of 1 or greater.
+```
+
 ## Context by audience
 
 - **End users:** plain language, no stack traces or internal identifiers, a

@@ -249,6 +249,18 @@ function to another file.
   reduce repetition is allowed but makes classes harder to search for and
   refactor — which is why the component convention above is to avoid it.
 
+```scss
+// ❌ Avoid: nesting that only raises specificity and hides `.title` from search
+.card {
+  padding: 16px;
+  .title { font-weight: 700; }   // now matches as `.card .title`
+}
+
+// ✅ Good: flat, low-specificity, each class findable by name
+.card { padding: 16px; }
+.card-title { font-weight: 700; }
+```
+
 ### Sass variables
 
 - Create a variable for any **reused** value that resolves statically at
@@ -296,6 +308,26 @@ you'd JSDoc a TypeScript export:
   prefer more, smaller, specifically-named files.
 - Import a **built-in module** with `@use` before calling its functions.
 
+```scss
+// _elevation.scss  (partial: underscore prefix, no standalone CSS output)
+$_base-blur: 4px;                 // private (leading underscore) — not forwarded
+@function shadow($level) {        // public symbol
+  @return 0 0 ($_base-blur * $level) rgba(0, 0, 0, 0.2);
+}
+```
+
+```scss
+// _index.scss  (expose a directory's public subset)
+@forward 'elevation';
+@forward 'color-palettes';
+```
+
+```scss
+// consumer.scss
+@use 'index' as tokens;
+.card { box-shadow: tokens.shadow(2); }
+```
+
 ## File structure
 
 TypeScript files generally follow this order:
@@ -313,6 +345,49 @@ TypeScript files generally follow this order:
    7. `ngOnDestroy`
 4. Top-level functions
 5. Test-only export statement (if any)
+
+```ts
+// 1. Constants
+const MAX_RETRIES = 3;
+
+// 2. Interfaces & enums
+interface CoffeeOrder { id: string; shots: number; }
+enum Size { SMALL, MEDIUM, LARGE }
+
+// 3. Class definition
+@Component({ selector: 'coffee-machine', templateUrl: './coffee-machine.ng.html' })
+export class CoffeeMachine implements OnInit, OnDestroy {
+  // 3.1 service injection
+  private readonly coffeeService = inject(CoffeeService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  // 3.2 inputs / outputs / queries
+  readonly size = input<Size>(Size.MEDIUM);
+  readonly brewed = output<CoffeeOrder>();
+
+  // 3.3 fields
+  protected readonly etaSeconds = computed(() => this.coffeeService.eta() * 60);
+
+  // 3.4 constructor
+  constructor() {
+    this.coffeeService.warmUp();
+  }
+
+  // 3.5 lifecycle hooks (except ngOnDestroy)
+  ngOnInit() { /* setup that needs an input */ }
+
+  // 3.6 methods — ordered by call order
+  protected brew() { this.validate(); this.submit(); }
+  private validate() { /* ... */ }
+  private submit() { /* ... */ }
+
+  // 3.7 ngOnDestroy (last)
+  ngOnDestroy() { /* teardown */ }
+}
+
+// 4. Top-level functions
+function toOunces(ml: number): number { return ml / 29.57; }
+```
 
 ## Immutability & change detection
 

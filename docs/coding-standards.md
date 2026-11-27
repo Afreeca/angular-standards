@@ -138,18 +138,68 @@ rich formatting (icons, links, bold), or give the parent full template control.
 - When you deliberately *don't* want a global singleton (rare), provide the
   service via the `providers` property of a component, directive, or route.
 
-## CSS
+## Styling (CSS & Sass)
+
+### Component CSS conventions
 
 - **Don't prefix CSS classes** — they are encapsulated inside their component.
 - **Don't style components directly**; apply a class instead.
-- **Don't nest CSS.**
-- Keep rules **alphabetically ordered**, and make sure every style is used.
+- **Don't nest CSS** (see the note on nesting below).
+- Keep CSS declarations **alphabetically ordered**, and make sure every style is
+  used.
 - **Don't use auto-generated classes** (e.g. `-mdc`) as selectors — target the
   stable equivalent (e.g. `mat-mdc`).
 - **Encapsulate styling, elements, and responsiveness inside the component.**
   Responsive behaviour should be handled by the component itself (use the
   template context to pass elements), avoiding the need for a styling wrapper
   class at the parent. This keeps reactivity internal and improves clarity.
+
+### Declaration block order
+
+Within a rule, order Sass/CSS constructs so specificity increases down the
+block:
+
+1. Scoped Sass variables
+2. `@extend` statements
+3. `@include` statements
+4. CSS declarations (kept alphabetical, per above)
+
+### Order within a lexical scope
+
+Order code in a file/scope as **variables → functions → mixins → CSS rule
+sets**. If a variable's value depends on a function, consider moving that
+function to another file.
+
+### Rule-set nesting
+
+- **Use the lowest specificity possible** — nesting generally raises specificity.
+  Avoid it when the extra specificity isn't needed.
+- Nest **only** when two or more rules would otherwise repeat part of their
+  selector, or when you deliberately need higher specificity. Nesting purely to
+  reduce repetition is allowed but makes classes harder to search for and
+  refactor — which is why the component convention above is to avoid it.
+
+### Sass variables
+
+- Create a variable for any **reused** value that resolves statically at
+  compile time.
+- Name variables for their **semantic meaning** (`$card-header-width`), not their
+  value (`$bold: 700`, `$fifty-percent: 50%`).
+- **Don't** create variables for standard CSS values like `black`, `white`, or
+  `0` — use the value directly.
+- Treat **placeholder selectors** like CSS rule declarations for ordering.
+
+### Source organization
+
+- **Restrict visibility** of variables, functions, and mixins — prefer private
+  symbols; expose a directory's public subset with `@forward`.
+- **Partial files** (not compiled to their own CSS) hold only variables,
+  functions, and mixins; their names start with an underscore.
+- **Organize files by feature, not by type** — a component library has modules
+  like `elevation`, `color-palettes`, `typography`, not `mixins`, `functions`,
+  `variables`. Avoid generic grab-bag modules like `util`, `common`, `shared`;
+  prefer more, smaller, specifically-named files.
+- Import a **built-in module** with `@use` before calling its functions.
 
 ## File structure
 

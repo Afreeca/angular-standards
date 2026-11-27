@@ -201,12 +201,28 @@ function assertNever(value: never): never {
 
 ## Comments & JSDoc
 
+- **Document all top-level exports of a module** with `/** JSDoc */` comments, to
+  communicate information to users of your code. Also document any property or
+  method (exported/public **or not**) whose purpose isn't immediately obvious
+  from its name, as judged by your reviewer.
+  - *Exception:* symbols exported only to be consumed by tooling (e.g.
+    `@NgModule` classes) don't require comments.
+- **All classes, interfaces, and records must be documented** with a description
+  and any relevant tags (template parameters, implemented interfaces,
+  visibility) — this applies to *all* classes, not just exported ones. Textual
+  descriptions may be omitted on a constructor.
+  - With the `class` keyword, don't use `@constructor`/`@extends`; `@extends` is
+    only for an `@interface`/`@record` subclass that avoids the `extends`
+    keyword.
 - **Write for humans first.** Explain *why*, not *what* the code plainly says.
 - Method descriptions begin with a **verb phrase in the third person** —
   "Returns the …", as if preceded by an implied "This method…".
 - **Make comments that add information.** Don't restate a parameter's name and
-  type; `@param`/`@return` lines are only needed when they add something.
+  type; `@param`/`@return` lines are only needed when they add something, and may
+  be omitted when obvious from the name and type signature.
 - Document **parameter properties** with JSDoc `@param`.
+- Line-wrapped block tags are indented four spaces; don't line up (or indent) a
+  wrapped `@desc`/`@fileoverview` description.
 - Use **"parameter-name" comments** (`doFoo(/* retries= */ 3)`) when the call
   site doesn't make an argument's meaning clear — or better, refactor the method
   to take a destructured options object.

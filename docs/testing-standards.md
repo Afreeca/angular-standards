@@ -109,6 +109,27 @@ beforeEach(() => { harness = ...; });   // every test is coupled to one setup
 - Always **parse structured data** (e.g. compare mapped results) rather than
   asserting brittle, index-by-index snapshots.
 
+### Constants & local variables in tests
+
+- **Name shared, meaningful values as constants** (`CONSTANT_CASE`) so the same
+  input isn't retyped — and typo'd — across tests.
+- **Don't reuse one mutable variable across tests.** Build fresh data per test
+  (via `setup()`/a factory) so one test can't leak state into another.
+- **Inline a value that's only used once** and whose meaning is obvious — a
+  constant for everything just adds indirection. Name it when the literal alone
+  wouldn't tell the reader *why* this value.
+- Keep the value the assertion depends on **visible in the test**, not buried in
+  a far-away constant the reader must scroll to.
+
+  ```ts
+  // ✅ Good: the asserted value is right there; shared noise is a constant
+  const DEFAULT_TIMEOUT_MS = 30_000;
+  it('flags a slow request', () => {
+    const result = classify({ durationMs: 45_000, limitMs: DEFAULT_TIMEOUT_MS });
+    expect(result).toBe('slow');   // 45_000 is the point of the test — inline it
+  });
+  ```
+
 ```ts
 // Prefer comparing the full mapped result ...
 expect(options.map((o) => o.nativeElement.innerText)).toEqual(
@@ -416,6 +437,29 @@ the details genuinely don't matter (triggering a menu, closing a dialog).
   destructurable object of per-field harnesses, so tests can pull out just the
   fields they need.
 
+  ```ts
+  class ProfileFormHarness extends ComponentHarness {
+    static hostSelector = 'profile-form';
+
+    // one getter per field — prefixed with `get`, returns the child harness
+    getNameField = this.locatorFor(MatInputHarness.with({ selector: '[name]' }));
+    getEmailField = this.locatorFor(MatInputHarness.with({ selector: '[email]' }));
+
+    // destructurable bundle: a test pulls out only what it needs
+    async getAllFields() {
+      return {
+        name: await this.getNameField(),
+        email: await this.getEmailField(),
+      };
+    }
+  }
+
+  // in a test
+  const { email } = await harness.getAllFields();
+  await email.setValue('a@b.com');
+  expect(await email.getValue()).toBe('a@b.com');
+  ```
+
 ## Test components & bootstrapping
 
 - A `bootstrap()`-style helper creates the component under test and inserts it
@@ -503,10 +547,16 @@ Especially important for components with lifecycle hooks (`ngOnInit`,
 - **Medium tests** exercise a component together with its children as a whole.
   They give broader coverage but are slower, risk over-testing, and need more
   review — use them **sparingly**.
-- **Screenshot / visual tests** catch rendering regressions; wrap the
-  diff assertion in an `expect` so a failure actually fails the test.
-- **Accessibility (a11y) tests** verify roles, labels, and keyboard behaviour —
-  worth adding for user-facing components.
+- **Screenshot / visual tests** catch rendering regressions a DOM assertion
+  would miss (layout, spacing, theming). Keep them for components whose *look*
+  matters, not for logic. Always **wrap the diff in an `expect`** so a mismatch
+  actually fails the test (a bare screenshot call that isn't asserted passes
+  silently), and keep them deterministic — freeze time/data so pixels don't
+  flap. They're slower and more brittle than unit tests, so use them sparingly.
+- **Accessibility (a11y) tests** verify roles, labels, focus order, and keyboard
+  behaviour — worth adding for user-facing components. Prefer driving the
+  component the way assistive tech would (by role/label) and asserting the
+  accessible name, rather than inspecting DOM structure.
 
 ## Properties of a good unit test
 

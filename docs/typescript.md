@@ -177,9 +177,46 @@ function assertNever(value: never): never {
 - For transformations, prefer `map` / `filter` / `reduce` that return new arrays
   over mutating in place.
 
+## Variables & statements
+
+- **Use `const` and `let`, never `var`.** Default to `const`; use `let` only when
+  the variable is reassigned. `const`/`let` are block-scoped; `var` is
+  function-scoped and causes subtle bugs.
+- **One variable per declaration** — not `let a = 1, b = 2;`.
+- Never use a variable before its declaration.
+- **Control-flow statements use braced blocks** (`if`/`else`/`for`/`while`/…),
+  even for a single statement; the first statement starts on its own line. A
+  one-line `if` may omit the block (`if (x) x.doFoo();`).
+- Avoid assignment inside control statements (it reads like a mistaken `==`).
+- **`switch` must have a `default`** group (even if empty), placed last, and
+  non-empty cases **must not fall through**.
+
+## Equality & coercion
+
+- Use **`===` / `!==`** (strict equality).
+- Don't add explicit boolean coercions (`!!foo`) in conditions that already
+  coerce — write `if (foo)`, not `if (!!foo)`.
+- **Enum values must not be implicitly coerced to booleans** — compare them
+  explicitly with a comparison operator.
+
+## Comments & JSDoc
+
+- **Write for humans first.** Explain *why*, not *what* the code plainly says.
+- Method descriptions begin with a **verb phrase in the third person** —
+  "Returns the …", as if preceded by an implied "This method…".
+- **Make comments that add information.** Don't restate a parameter's name and
+  type; `@param`/`@return` lines are only needed when they add something.
+- Document **parameter properties** with JSDoc `@param`.
+- Use **"parameter-name" comments** (`doFoo(/* retries= */ 3)`) when the call
+  site doesn't make an argument's meaning clear — or better, refactor the method
+  to take a destructured options object.
+
 ## Imports & file structure
 
 - Order imports consistently (and alphabetically within groups).
+- **Rename imports** to fix name collisions (namespace import or
+  `import { X as Y }`), or for clarity when a bare name is unclear or long (e.g.
+  RxJS's `from` → `observableFrom`).
 - Keep a module's **public surface small**; export only what is used elsewhere.
 - Follow a predictable in-file order (see
   [coding-standards.md](coding-standards.md#file-structure)).
